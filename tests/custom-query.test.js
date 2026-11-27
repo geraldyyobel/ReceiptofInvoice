@@ -15,7 +15,7 @@ import { encrypt, decrypt } from "../server/core.js";
 
 if (process.env.NODE_ENV !== "test") throw Error("Gunakan runner database uji terpisah");
 
-test("pagination/pencarian/ekspor server dan pembukuan berdasarkan tanggal invoice", async (t) => {
+test("pagination/pencarian/ekspor server dan pembukuan berdasarkan tanggal penerimaan", async (t) => {
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   const admin = request.agent(server), vendor = request.agent(server);
@@ -43,21 +43,21 @@ test("pagination/pencarian/ekspor server dan pembukuan berdasarkan tanggal invoi
       return db.submission.findUnique({ where: { id: r.body.id } });
     };
     const firstByMode = {};
-    await t.test("tahun invoice menentukan buku, nomor kembali 1 per mode/tahun, referensi/ID tetap unik", async () => {
+    await t.test("tanggal penerimaan menentukan buku walaupun tahun invoice berbeda", async () => {
       for (const mode of ["internal", "eksternal"]) {
         const a = await submit(mode, "2070-12-31", mode + "-A");
         const b = await submit(mode, "2070-01-01", mode + "-B");
         const c = await submit(mode, "2071-01-01", mode + "-C");
         firstByMode[mode] = a;
-        assert.deepEqual([a.bookYear, a.bookNumber, b.bookNumber, c.bookYear, c.bookNumber], [2070, 1, 2, 2071, 1]);
+        assert.deepEqual([a.bookYear, a.bookNumber, b.bookNumber, c.bookYear, c.bookNumber], [new Date().getFullYear(), a.bookNumber, a.bookNumber + 1, a.bookYear, a.bookNumber + 2]);
         assert.equal(new Set([a.id, b.id, c.id]).size, 3);
         assert.equal(new Set([a.reference, b.reference, c.reference]).size, 3);
         await post("/api/admin/mode", { mode }).expect(200);
-        const list = (await admin.get("/api/admin/submissions?year=2070").expect(200)).body;
-        assert.equal(list.total, 2);
-        assert.ok(list.rows.every((r) => r.bookYear === 2070));
+        const list = (await admin.get("/api/admin/submissions?year=" + a.bookYear).expect(200)).body;
+        assert.ok(list.total >= 3);
+        assert.ok(list.rows.every((r) => r.bookYear === a.bookYear));
         const copied = await db.customRow.findFirst({ where: { mode, masterId: a.id } });
-        assert.deepEqual([copied.bookYear, copied.bookNumber], [2070, 1]);
+        assert.deepEqual([copied.bookYear, copied.bookNumber], [a.bookYear, a.bookNumber]);
       }
     });
     await post("/api/admin/mode", { mode: "internal" }).expect(200);
@@ -124,26 +124,26 @@ test("pagination/pencarian/ekspor server dan pembukuan berdasarkan tanggal invoi
       assert.equal(sheet.getCell(2, column).fill.fgColor.argb, "FFFFF0BB");
       assert.equal(sheet.getCell(2, yearCol).value, 2080); assert.equal(sheet.getCell(2, numberCol).value, 1);
     });
-    await t.test("edit tanggal kustom pindah buku dalam satu langkah Undo/Redo, master tetap utuh", async () => {
+    await t.test("edit tanggal kustom tidak memindahkan buku; Undo/Redo dan master tetap utuh", async () => {
       const sub = firstByMode.internal;
       const row = await db.customRow.findFirst({ where: { mode: "internal", masterId: sub.id } });
       const column = await db.customColumn.findUnique({ where: { mode_code: { mode: "internal", code: "invoice_date" } } });
       const changed = (await admin.put("/api/admin/custom/cell").set("X-CSRF-Token", csrf)
         .send({ rowId: row.id, columnId: column.id, value: "2072-01-01" }).expect(200)).body;
-      assert.deepEqual([changed.bookRow.bookYear, changed.bookRow.bookNumber], [2072, 1]);
+      assert.deepEqual([changed.bookRow.bookYear, changed.bookRow.bookNumber], [row.bookYear, row.bookNumber]);
       const history = (await admin.get("/api/admin/custom/history")).body;
       await post("/api/admin/custom/undo", { expectedId: history.undoId }).expect(200);
       const restored = await db.customRow.findUnique({ where: { id: row.id } });
       assert.deepEqual([restored.bookYear, restored.bookNumber], [row.bookYear, row.bookNumber]);
       const redo = (await admin.get("/api/admin/custom/history")).body;
       await post("/api/admin/custom/redo", { expectedId: redo.redoId }).expect(200);
-      assert.equal((await db.submission.findUnique({ where: { id: sub.id } })).bookYear, 2070);
-      assert.equal((await admin.get("/api/admin/custom?year=2072")).body.total, 1);
+      assert.equal((await db.submission.findUnique({ where: { id: sub.id } })).bookYear, sub.bookYear);
+      assert.equal((await admin.get("/api/admin/custom?year=2072")).body.total, 0);
       const manual = (await post("/api/admin/custom/rows", { year: 2072 }).expect(200)).body; ids.push(manual.id);
-      assert.equal(manual.bookNumber, 2);
+      assert.equal(manual.bookNumber, 1);
       await admin.delete("/api/admin/custom/rows/" + manual.id).set("X-CSRF-Token", csrf).expect(200);
       const next = (await post("/api/admin/custom/rows", { year: 2072 }).expect(200)).body; ids.push(next.id);
-      assert.equal(next.bookNumber, 3);
+      assert.equal(next.bookNumber, 2);
       const cleared = (await admin.put("/api/admin/custom/cell").set("X-CSRF-Token", csrf)
         .send({ rowId: row.id, columnId: column.id, value: "" }).expect(200)).body;
       assert.equal(cleared.bookRow.bookYear, Number(new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Asia/Jakarta" }).format(sub.submittedAt)));
@@ -153,7 +153,7 @@ test("pagination/pencarian/ekspor server dan pembukuan berdasarkan tanggal invoi
       const original = firstByMode.eksternal;
       const sub = await db.submission.create({ data: {
         ...original, id: crypto.randomUUID(), reference: "LEGACY-" + crypto.randomUUID(),
-        bookYear: null, bookNumber: null, values: { ...original.values, invoice_date: "2068-11-01" },
+        bookYear: null, bookNumber: null, submittedAt: new Date("2068-11-01T00:00:00Z"), values: { ...original.values, invoice_date: "2067-11-01" },
       } });
       submissions.push(sub.id);
       const row = await db.customRow.create({ data: { mode: "eksternal", masterId: sub.id, color: "#dff1e5" } });
@@ -191,7 +191,7 @@ test("pagination/pencarian/ekspor server dan pembukuan berdasarkan tanggal invoi
       await restoreBackup(legacy.id, req);
       const after = await db.submission.findUnique({ where: { id: before.id } });
       assert.equal(after.reference, before.reference); assert.deepEqual(after.values, before.values);
-      assert.equal(after.bookYear, 2070); assert.ok(after.bookNumber > 0);
+      assert.equal(after.bookYear, before.bookYear); assert.ok(after.bookNumber > 0);
       assert.equal(await db.customRow.count({ where: { OR: [{ bookYear: null }, { bookNumber: null }] } }), 0);
       const maximum = await db.customRow.aggregate({ where: { mode: "internal", bookYear: 2070 }, _max: { bookNumber: true } });
       const next = await db.$transaction((tx) => nextBookNumber(tx, "internal", 2070));

@@ -406,7 +406,7 @@ function DataForm({ onError, admin }) {
   return (
     <>
       <div className="between section-intro">
-        <p>Jawaban asli vendor. Tahun buku mengikuti tanggal invoice; nomor buku terpisah per mode dan tahun. Data master hanya dapat dibaca.</p>
+        <p>Jawaban asli vendor. Tahun buku mengikuti tanggal penerimaan di sistem; nomor buku terpisah per mode dan tahun. Data master hanya dapat dibaca.</p>
         {!masterReader && <div className="button-row">
           {["csv", "xlsx"].map((ext) => (
             <button

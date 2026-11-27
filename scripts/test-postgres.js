@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { ensureLocalPostgres } from "./local-postgres.js";
 import { decrypt, db } from "../server/core.js";
 const testFiles = [
-  "tests/engine.test.js", "tests/automation.test.js", "tests/integration.test.js",
+  "tests/engine.test.js", "tests/bookkeeping-received.test.js", "tests/automation.test.js", "tests/integration.test.js",
   "tests/templates.test.js", "tests/browser.test.js",
   "tests/email-placeholders.test.js",
   "tests/admin-routes.test.js",

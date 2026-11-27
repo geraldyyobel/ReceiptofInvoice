@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { validDate } from "../shared/date-limits.js";
 import { db, fail, settings, inTimezone } from "./core.js";
-import { nextBookNumber, invoiceYear } from "./bookkeeping.js";
+import { nextBookNumber } from "./bookkeeping.js";
 import { reviewFields, reviewKeys, reviewConflict } from "./custom-review.js";
 import {
   customHistoryStatus,
@@ -243,13 +243,6 @@ export function registerCustomEditingRoutes(app) {
               });
           if (column.code === "invoice_date" && b.value !== undefined) {
             if (b.value !== "" && !validDate(String(b.value))) throw fail("Tanggal invoice harus valid");
-            const source = b.value === "" && row.masterId
-              ? await w.tx.submission.findUnique({ where: { id: row.masterId }, select: { submittedAt: true, documentSettings: true } })
-              : null;
-            const year = b.value !== "" ? invoiceYear(String(b.value))
-              : source ? invoiceYear(undefined, source.submittedAt, source.documentSettings?.zona_waktu || "Asia/Jakarta") : row.bookYear;
-            if (year && year !== row.bookYear)
-              await w.patch("customRow", row.id, await nextBookNumber(w.tx, req.mode, year));
           }
           return { ...updated, bookRow: await w.get("customRow", row.id) };
         },

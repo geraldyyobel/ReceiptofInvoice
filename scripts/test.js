@@ -26,6 +26,7 @@ for (const args of [
     "--test",
     "--test-concurrency=1",
     "tests/engine.test.js",
+    "tests/bookkeeping-received.test.js",
     "tests/automation.test.js",
     "tests/integration.test.js",
     "tests/templates.test.js",

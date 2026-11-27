@@ -59,6 +59,10 @@ test("panel detail kustom: desktop/mobile, draf, konflik, navigasi, izin dan res
       } });
     assert.equal(submitted.status(), 201); source = await submitted.json();
     first = await db.customRow.findFirst({ where: { mode: "internal", masterId: source.id } });
+    // Fixed-year fixtures isolate panel navigation from the production receipt-year rule.
+    await db.submission.update({ where: { id: source.id }, data: { submittedAt: new Date("2091-03-01T00:00:00Z"), bookYear: 2091, bookNumber: 1 } });
+    first = await db.customRow.update({ where: { id: first.id }, data: { bookYear: 2091, bookNumber: 1 } });
+    await db.counter.upsert({ where: { key: "book:internal:2091" }, create: { key: "book:internal:2091", value: 1 }, update: { value: 1 } });
     assert.equal(first.bookNumber, 1);
     second = await (await post("/api/admin/custom/rows", { year: 2091 })).json();
     for (const [code, label, type, options, hidden] of [["received_from", "Received from", "short", [], false], ["amount_nett", "Amount (Nett)", "number", [], false],
@@ -259,13 +263,14 @@ test("panel detail kustom: desktop/mobile, draf, konflik, navigasi, izin dan res
         release.resolve(); await Promise.all([delivered.promise, masterDelivered.promise]); await settle(page); assert.equal(await dialog(page).getByText("Master: PT Master Panel Uji", { exact: true }).count(), 0);
       } finally { release.resolve(); await page.close(); }
     });
-    await t.test("respons simpan lama setelah tanggal berubah tidak mengembalikan tahun lama", async () => {
+    await t.test("respons simpan lama setelah metadata buku berubah tidak mengembalikan tahun lama", async () => {
       await resetReview(); const page = await openPage(), release = deferred(), started = deferred(), delivered = deferred();
       try {
         await page.route("**/api/admin/custom/rows/" + first.id, async (route) => {
           if (route.request().method() !== "PATCH") return route.continue(); const response = await route.fetch(); started.resolve(); await release.promise; await route.fulfill({ response }); delivered.resolve();
         });
         await dialog(page).getByLabel("Catatan review").fill("Draf lintas tahun"); await dialog(page).getByLabel("Catatan review").press("Tab"); await started.promise;
+        await db.customRow.update({ where: { id: first.id }, data: { bookYear: 2092, bookNumber: 100 } });
         await saveCell(page, "Date", "2092-01-01"); await dialog(page).getByText(/Baris telah berpindah tahun buku/).waitFor();
         release.resolve(); await delivered.promise; await settle(page); assert.match(await dialog(page).locator("header p").innerText(), /2092/);
         assert.equal(await dialog(page).getByLabel("Catatan review").inputValue(), "Draf lintas tahun");

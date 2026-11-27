@@ -389,7 +389,7 @@ function EmailPlaceholders({ subject, body, onError }) {
   return <fieldset className="email-placeholders">
     <legend>Placeholder subjek dan isi email</legend>
     <p>Gunakan kode di bawah pada subjek atau isi email. Klik untuk menyalin.
-      Nomor dan tahun buku mengikuti master berdasarkan tanggal invoice. Pengaturan email berlaku untuk kedua mode.</p>
+      Nomor dan tahun buku mengikuti master berdasarkan tanggal penerimaan di sistem. Pengaturan email berlaku untuk kedua mode.</p>
     <p>Contoh subjek: <code>{"Receipt of Invoice — Buku {{nomor_buku}} / {{tahun_buku}}"}</code></p>
     <details><summary>Daftar placeholder email</summary>
       <p>Kode field kustom dari Form Builder juga dapat dipakai. Field yang kosong atau tidak ada menghasilkan teks kosong.</p>
@@ -554,7 +554,7 @@ export function TemplateEditor({ onError }) {
         <h3>Daftar placeholder</h3>
         <p className="muted">
           <code>{"{{nomor_buku}}"}</code> adalah nomor urut buku master per mode dan tahun.
-          {" "}<code>{"{{tahun_buku}}"}</code> mengikuti tanggal invoice, terpisah dari
+          {" "}<code>{"{{tahun_buku}}"}</code> mengikuti tanggal penerimaan di sistem, terpisah dari
           {" "}<code>{"{{tahun}}"}</code> (tahun penerimaan). Perubahan di Tabel Kustom
           tidak mengubah nilai dokumen. Pratinjau memakai nomor 1 dan tahun invoice
           contoh; keduanya dapat diatur melalui JSON data contoh.

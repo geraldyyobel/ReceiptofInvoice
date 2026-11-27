@@ -224,7 +224,7 @@ test("API, keamanan, CRUD, email mock, PDF dan restore end-to-end", async (t) =>
           .set("X-CSRF-Token", csrf)
           .send({ html: "<p>{{nomor_buku}} / {{tahun_buku}}</p>", values });
         assert.equal((await bookPreview({ invoice_date: "2031-12-31" }).expect(200)).text,
-          "<!DOCTYPE html>\n<p>1 / 2031</p>");
+          `<!DOCTYPE html>\n<p>1 / ${new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Asia/Jakarta" }).format(new Date())}</p>`);
         assert.equal((await bookPreview({ nomor_buku: 42, tahun_buku: 2030 }).expect(200)).text,
           "<!DOCTYPE html>\n<p>42 / 2030</p>");
         await bookPreview({ nomor_buku: -1 }).expect(422);

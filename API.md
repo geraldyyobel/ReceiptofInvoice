@@ -152,7 +152,7 @@ Pembaruan validasi keamanan 13 November 2026: password akun dan login maksimal 7
 
 ## Pembukuan tahunan / ekspor kustom
 
-Master dan salinan menyimpan bookYear/bookNumber. bookYear ditentukan dari invoice_date; jika tidak ada, master memakai tahun submittedAt sesuai zona waktu. No. Buku memakai counter atomik book:mode:year yang terpisah dari nomor referensi ROI; tahun baru mendapat nomor 1. Nomor bukan ID database dan tidak dihitung ulang saat pencarian/sorting. Baris manual dapat memilih tahun; perubahan invoice_date kustom ke tahun lain memperbarui tahun/nomor dalam satu transaksi beserta jurnal Undo/Redo. Respons PUT cell menyertakan bookRow agar UI mengetahui perpindahan.
+Master dan salinan menyimpan bookYear/bookNumber. Tahun buku master mengikuti submittedAt (tanggal penerimaan di sistem) sesuai zona waktu Settings; salinan mengikuti master. Kolom invoice_date tidak menentukan atau memindahkan tahun buku. Nomor buku dialokasikan atomik per mode/tahun dan dimulai dari 1 pada tahun baru. Baris manual memakai tahun yang dipilih. Respons PUT cell tetap menyertakan bookRow.
 
 GET /admin/custom/export/csv|xlsx menerima year/q/sort/dir yang sama dengan daftar. page/size diabaikan untuk ekspor: seluruh hasil filter diekspor, bukan satu halaman. Pemrosesan 500 baris per batch, indeks sel Map, snapshot transaksi RepeatableRead (SQLite Serializable), CSV/XLSX streaming; tahun dan No. Buku ditambahkan sebagai kolom metadata. Mode tetap dari session, tidak dapat ditimpa query. Pembatalan koneksi menghentikan unduhan.
 

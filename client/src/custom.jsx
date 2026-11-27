@@ -236,8 +236,8 @@ export function CustomTable({ onError, admin, mode, config }) {
         Setiap form masuk otomatis ditambahkan sebagai baris baru. Edit, warna,
         susunan kolom, dan view yang sudah Anda atur tetap disimpan. Halaman
         mengambil 50 baris dan memeriksa pembaruan setiap 15 detik saat Anda tidak sedang mengedit.
-        Tahun buku mengikuti tanggal invoice; nomor buku dimulai dari 1 untuk tiap mode dan tahun.
-        Jika tanggal invoice tidak tersedia, salinan master memakai tahun penerimaan; baris manual memakai tahun yang dipilih.
+        Tahun buku mengikuti tanggal penerimaan di sistem; nomor buku dimulai dari 1 untuk tiap mode dan tahun.
+        Mengubah kolom Date tidak mengubah tahun buku; baris manual memakai tahun yang dipilih.
         Kolom yang dihapus tidak dibuat ulang; data lengkap tetap tersedia di
         Data Form. Warna XLSX dipertahankan; format CSV tidak mendukung warna.
       </Notice>

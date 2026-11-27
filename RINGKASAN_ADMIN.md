@@ -1,6 +1,6 @@
 # Ringkasan admin
 
-Ringkasan terpisah per mode dan akun. Pilih **Tahun buku** (awal: tahun berjalan dalam zona waktu Settings) untuk seluruh angka. Tahun buku mengikuti tanggal invoice; invoice tanpa tanggal menggunakan tahun penerimaan sesuai aturan pembukuan yang sudah ada. Notifikasi mengikuti penerima/mode, tidak dibatasi tahun buku.
+Ringkasan terpisah per mode dan akun. Pilih **Tahun buku** (awal: tahun berjalan dalam zona waktu Settings) untuk seluruh angka. Tahun buku mengikuti tanggal penerimaan di sistem. Notifikasi mengikuti penerima/mode, tidak dibatasi tahun buku.
 
 ## Notifikasi ringkas
 
@@ -14,7 +14,7 @@ Satu pesan ditampilkan, paling baru dahulu. Tombol kiri/kanan, tombol panah keyb
 | Masuk hari ini / 7 hari | Tanggal penerimaan menurut zona waktu Settings; 7 hari termasuk hari ini; tetap dibatasi tahun buku terpilih. |
 | Vendor unik | Nama vendor master (fallback received_from), dirapikan spasi dan disamakan huruf besar/kecil; nama kosong tidak dihitung. Ini belum merupakan identitas NPWP vendor. |
 | Tren 30 hari | Jumlah penerimaan per hari, termasuk hari dengan nol data. |
-| Tren per bulan | Bulan tanggal invoice dalam tahun buku, bukan bulan penerimaan. Tanpa tanggal invoice memakai bulan penerimaan. Grafik harian lebih sesuai untuk beban kerja terkini. |
+| Tren per bulan | Bulan tanggal invoice untuk data yang diterima pada tahun buku terpilih. Tanpa tanggal invoice memakai bulan penerimaan. |
 | Nilai tagihan | amount_nett + vat yang tersimpan di master. Total lama di values.total tidak dipercaya. Angka dijumlah dalam unit 0,01 menggunakan BigInt dan dikirim sebagai string desimal. Mata uang tidak pernah dijumlah bersama; mata uang kosong masuk kategori Tidak diisi. |
 | Top 10 vendor | Dapat diurutkan berdasarkan jumlah penyerahan atau nilai per mata uang. Pada peringkat nilai, jumlah penyerahan juga mengikuti mata uang terpilih. Tidak ada peringkat nilai gabungan lintas mata uang. |
 | Komposisi | PPN: ada_ppn. Jasa: invoice_jasa. Subvendor: Ya jika salah satu ada_subvendor_1..4 adalah Ya; Tidak jika pertanyaan pertama Tidak tanpa jawaban Ya berikutnya. Jawaban kosong/tidak dikenal dipisahkan dari Tidak. |

@@ -60,11 +60,11 @@ export function Dashboard({ navigate, admin }) {
     <Notice type="error">{error}</Notice>
     {loading && <Busy />}
     {d && <>
-      <p className="muted dashboard-scope">Buku {d.year} · {d.zone}. Seluruh angka di bawah mengikuti tahun buku ini, berdasarkan tanggal invoice. Waktu penerimaan digunakan untuk metrik hari ini, 7 hari dan tren harian.</p>
+      <p className="muted dashboard-scope">Buku {d.year} · {d.zone}. Seluruh angka di bawah mengikuti tahun buku ini, berdasarkan tanggal penerimaan di sistem. Waktu penerimaan digunakan untuk metrik hari ini, 7 hari dan tren harian.</p>
       <div className="stats dashboard-stats">
         {[["Total penyerahan", d.total, `Tahun buku ${d.year}`], ["Masuk hari ini", d.today, "Diterima hari ini"], ["7 hari terakhir", d.last7, "Termasuk hari ini"], ["Vendor unik", d.vendors, "Nama tanpa beda huruf besar/kecil"], ["Email gagal", d.failed, "Percobaan kirim yang gagal"]].map(([label, n, help]) => <div className="stat" key={label}><span>{label}</span><strong>{number(n)}</strong><small>{help}</small></div>)}
       </div>
-      <section className="paper"><div className="between"><div><h2>Tren penyerahan</h2><p className="muted">{trend === "daily" ? "Penerimaan 30 hari terakhir, dibatasi tahun buku aktif." : "Bulan tanggal invoice dalam tahun buku aktif; tanpa tanggal invoice memakai bulan penerimaan."}</p></div>
+      <section className="paper"><div className="between"><div><h2>Tren penyerahan</h2><p className="muted">{trend === "daily" ? "Penerimaan 30 hari terakhir, dibatasi tahun buku aktif." : "Bulan tanggal invoice untuk data dalam tahun buku aktif; tanpa tanggal invoice memakai bulan penerimaan."}</p></div>
         <select aria-label="Periode tren" value={trend} onChange={(e) => setTrend(e.target.value)}><option value="daily">30 hari terakhir</option><option value="monthly">Per bulan tahun buku</option></select></div>
         <BarChart rows={d[trend]} monthly={trend === "monthly"} />
       </section>

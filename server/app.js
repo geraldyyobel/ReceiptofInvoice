@@ -13,7 +13,7 @@ import { customHistoryStatus } from "./custom-history.js";
 import { customBackupSnapshot } from "./custom-backups.js";
 import { customPage } from "./custom-query.js";
 import { exportCustom } from "./custom-export.js";
-import { nextBookNumber, invoiceYear, bookYearFilter, bookYears } from "./bookkeeping.js";
+import { nextBookNumber, receiptYear, bookYearFilter, bookYears } from "./bookkeeping.js";
 import helmet from "helmet";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -385,10 +385,12 @@ app.post(
             "logo",
           ].map((k) => [k, s[k]]),
         );
+        const submittedAt = new Date();
         const sub = await tx.submission.create({
           data: {
             mode,
-            ...(await nextBookNumber(tx, mode, invoiceYear(v.values.invoice_date, new Date(), s.zona_waktu))),
+            submittedAt,
+            ...(await nextBookNumber(tx, mode, receiptYear(submittedAt, s.zona_waktu))),
             reference,
             tokenHash: hash(token),
             formVersionId: form.id,
@@ -986,7 +988,7 @@ app.post("/api/admin/template/preview/:format", async (req, res) => {
     year,
     {
       bookNumber: book.nomor_buku ?? 1,
-      bookYear: book.tahun_buku ?? invoiceYear(values.invoice_date, new Date(), s.zona_waktu),
+      bookYear: book.tahun_buku ?? receiptYear(new Date(), s.zona_waktu),
     },
   );
   res

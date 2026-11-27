@@ -1,11 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { db, settings, inTimezone, fail } from "./core.js";
-import { validDate } from "../shared/date-limits.js";
 
-export function invoiceYear(value, fallback = new Date(), zone = "Asia/Jakarta") {
-  return validDate(value) && Number(value.slice(0, 4)) > 0
-    ? Number(value.slice(0, 4))
-    : Number(inTimezone(new Date(fallback), zone).slice(0, 4));
+export function receiptYear(timestamp = new Date(), zone = "Asia/Jakarta") {
+  return Number(inTimezone(new Date(timestamp), zone).slice(0, 4));
 }
 export function bookYearFilter(value, currentYear) {
   if (value === undefined || value === "" || value === "all") return null;
@@ -24,7 +21,7 @@ export async function nextBookNumber(tx, mode, bookYear) {
 }
 export async function submissionBook(tx, sub, zone = "Asia/Jakarta") {
   if (sub.bookYear && sub.bookNumber) return { bookYear: sub.bookYear, bookNumber: sub.bookNumber };
-  const book = await nextBookNumber(tx, sub.mode, invoiceYear(sub.values?.invoice_date, sub.submittedAt, zone));
+  const book = await nextBookNumber(tx, sub.mode, receiptYear(sub.submittedAt, zone));
   await tx.submission.update({ where: { id: sub.id }, data: book });
   Object.assign(sub, book);
   return book;
@@ -80,23 +77,18 @@ export async function backfillBooks(tx) {
   const changedMasters = [];
   for (const sub of masters) {
     if (!sub.bookYear || !sub.bookNumber) {
-      Object.assign(sub, allocate(sub.mode, invoiceYear(sub.values?.invoice_date, sub.submittedAt, zone)));
+      Object.assign(sub, allocate(sub.mode, receiptYear(sub.submittedAt, zone)));
       changedMasters.push(sub);
     }
   }
   await write("submission", changedMasters);
   const masterById = new Map(masters.map((r) => [r.id, r]));
   const rows = await tx.customRow.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
-  const dateColumns = await tx.customColumn.findMany({ where: { code: "invoice_date" }, select: { id: true } });
-  const dates = new Map((await tx.customCell.findMany({
-    where: { columnId: { in: dateColumns.map((c) => c.id) } }, select: { rowId: true, value: true },
-  })).map((c) => [c.rowId, c.value]));
   const used = new Set(rows.filter((r) => r.bookYear && r.bookNumber).map((r) => `${r.mode}:${r.bookYear}:${r.bookNumber}`));
   const changedRows = [];
   const assignRow = (row) => {
     const parent = masterById.get(row.masterId);
-    const date = dates.has(row.id) ? dates.get(row.id) : parent?.values?.invoice_date;
-    const year = invoiceYear(date, parent?.submittedAt || row.createdAt, zone);
+    const year = receiptYear(parent?.submittedAt || row.createdAt, zone);
     const inherited = parent?.bookYear === year && !used.has(`${row.mode}:${year}:${parent.bookNumber}`);
     const book = inherited ? { bookYear: year, bookNumber: parent.bookNumber } : allocate(row.mode, year);
     Object.assign(row, book);
