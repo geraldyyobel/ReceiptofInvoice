@@ -75,6 +75,11 @@ test("mode URL: dua tab satu login tetap terisolasi saat membaca dan menulis", a
         await page.goto(origin + "/admin/" + expected + "/tabel-kustom");
         await page.getByRole("button", { name: "＋ Baris", exact: true }).waitFor();
         assert.equal(await page.locator(".mode-badge").textContent(), expected);
+        const opened = page.waitForEvent("popup");
+        await page.getByRole("link", { name: "Buka form publik", exact: false }).click();
+        const formPage = await opened; await formPage.waitForLoadState("domcontentloaded");
+        assert.equal(new URL(formPage.url()).pathname, "/" + expected);
+        await formPage.close();
       }
       const before = Object.fromEntries(await Promise.all(["internal", "eksternal"].map(async (mode) => [mode, await db.customRow.count({ where: { mode } })])));
       const resultA = a.waitForResponse((r) => r.url().endsWith("/custom/rows") && r.request().method() === "POST");

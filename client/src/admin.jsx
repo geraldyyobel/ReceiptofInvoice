@@ -142,7 +142,7 @@ export function AdminApp({ config, refreshConfig }) {
             ))}
         </nav>
         <div className="sidebar-bottom">
-          <a href="/" target="_blank" rel="noreferrer">
+          <a href={"/" + activeMode} target="_blank" rel="noreferrer">
             Buka form publik ↗
           </a>
           <AccountMenu admin={me.admin} />
