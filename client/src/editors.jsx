@@ -127,7 +127,6 @@ export function TermsEditor({ onError, config, mode }) {
         Edit ketentuan mode aktif. Draft tidak tampil ke vendor sampai
         dipublikasikan.
       </p>
-      <p className="muted">Ukuran huruf menggunakan piksel (px): pilih atau ketik 14px, 18px, dan seterusnya. Blok teks yang ingin diubah. Format lama dengan satuan pt tetap dipertahankan sampai Anda mengubahnya.</p>
       <Notice type="success">{message}</Notice>
       <section className="paper terms-visibility">
         <div>
