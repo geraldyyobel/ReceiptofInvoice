@@ -104,13 +104,6 @@ export function FormBuilder({ onError, config }) {
   }
   return (
     <>
-      <Notice type="warning">{data.assumptions}</Notice>
-      <Notice>
-        Nomor pada daftar mengikuti urutan pertanyaan form aktif. Status
-        ketentuan mode ini: {data.termsEnabled === false ? "OFF" : "ON"}.
-        {fields.some((f) => f.code === "paham_ketentuan") &&
-          " Pertanyaan pemahaman ketentuan mengikuti status Ketentuan dan pengaturan Aktif field."}
-      </Notice>
       <Notice type="success">{message}</Notice>
       <div className="builder-toolbar">
         <div className="tabs">
