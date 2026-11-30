@@ -897,6 +897,13 @@ progress::-webkit-progress-value {
   color: var(--primary);
   font-weight: 650;
 }
+.account-menu { position: relative; }
+.account-trigger { width: 100%; background: transparent; color: inherit; border-radius: 0; padding-left: 0; padding-right: 0; text-align: left; }
+.account-trigger > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.account-trigger:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.account-actions { position: absolute; bottom: 100%; left: 0; right: 0; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px; box-shadow: 0 8px 24px #0002; z-index: 40; }
+.account-actions button { width: 100%; background: transparent; color: #21382e; text-align: left; }
+.account-actions button:hover, .account-actions button:focus-visible { background: color-mix(in srgb, var(--primary) 10%, white); color: var(--primary); }
 .sidebar-bottom > .ghost {
   font-size: 10px;
   color: #95a093;

@@ -17,6 +17,8 @@ Super Admin membuat role kustom dengan `POST /admin/settings/menu-access/roles` 
 
 Penghapusan akun: `DELETE /admin/admins/:id` khusus Super Admin, memerlukan CSRF dan JSON `{confirmEmail:"email-akun@bcupt.id"}`. Akun sendiri dan Super Admin aktif terakhir dilindungi. Sesi, izin khusus akun, riwayat Undo/Redo akun, dan status penerima notifikasinya dihapus; invoice dan log audit tetap tersimpan. Email BCU yang dihapus dapat mendaftar lagi lewat OTP dengan role User; gunakan status nonaktif untuk memblokir login.
 
+`POST /auth/password` tersedia untuk semua akun yang sudah login, terlepas dari izin menu. Kirim CSRF dan `{currentPassword,newPassword,confirmPassword}`. Password saat ini diverifikasi, password baru mengikuti kebijakan Settings dan batas 72 byte UTF-8. Sesi perangkat lain serta OTP tertunda dibatalkan; sesi saat ini tetap aktif. Password tidak dicatat pada log.
+
 ## Publik
 
 | Metode | Rute | Keterangan |

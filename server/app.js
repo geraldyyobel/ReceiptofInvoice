@@ -252,6 +252,25 @@ const mode = (req, res, next) =>
   ["internal", "eksternal"].includes(req.mode)
     ? next()
     : next(fail("Pilih mode terlebih dahulu", 409));
+app.post("/api/auth/password", admin, limiter("login_limit", 15, 5), async (req, res) => {
+  const password = z.string().min(1).max(72).refine((v) => Buffer.byteLength(v, "utf8") <= 72, "Password maksimal 72 byte UTF-8");
+  const b = z.object({ currentPassword: password, newPassword: password, confirmPassword: password }).parse(req.body);
+  if (b.newPassword !== b.confirmPassword) throw fail("Konfirmasi password tidak sama", 422);
+  const s = await settings();
+  if (b.newPassword.length < Number(s.password_min) || !/[a-z]/.test(b.newPassword) || !/[A-Z]/.test(b.newPassword) || !/\d/.test(b.newPassword))
+    throw fail(`Password minimal ${s.password_min} karakter, huruf besar, kecil, dan angka`, 422);
+  if (!await bcrypt.compare(b.currentPassword, req.admin.password)) throw fail("Password saat ini salah", 422);
+  if (b.newPassword === b.currentPassword) throw fail("Password baru harus berbeda dari password saat ini", 422);
+  const hashed = await bcrypt.hash(b.newPassword, 12);
+  await db.$transaction(async (tx) => {
+    const updated = await tx.admin.updateMany({ where: { id: req.admin.id, password: req.admin.password, active: true }, data: { password: hashed } });
+    if (!updated.count) throw fail("Akun berubah. Silakan masuk kembali.", 409);
+    const removed = await tx.session.deleteMany({ where: { adminId: req.admin.id, id: { not: req.session.id } } });
+    await audit(req, "admin.password_change", null, { sessionsRevoked: removed.count }, null, tx);
+  });
+  clearAdminOtp(req.admin.email);
+  res.json({ message: "Password berhasil diubah. Sesi di perangkat lain telah diakhiri." });
+});
 app.use("/api/email/oauth", (req, res) => {
   res.clearCookie("roi_mail_oauth", { path: "/api/email/oauth", httpOnly: true, sameSite: "lax", secure: production });
   res.status(410).json({ error: "Fitur login Google/Outlook telah dihapus. Gunakan SMTP di Settings." });

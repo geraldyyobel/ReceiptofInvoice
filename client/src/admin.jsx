@@ -10,6 +10,7 @@ import { Notifications, NotificationBell } from "./notifications";
 import { adminPaths, adminHref, goAdmin, navigateUrl, useLocation, followLink, queryUpdate, modeFromPath, rememberedMode, rememberMode } from "./navigation";
 import { adminMenus, masterReaderRole } from "../../shared/admin-routing";
 import { adminEmailDomain, isBcuAdminEmail } from "../../shared/admin-email";
+import { AccountMenu } from "./account-menu";
 export function AdminApp({ config, refreshConfig }) {
   const route = useLocation();
   const routeMode = modeFromPath(route.pathname);
@@ -144,15 +145,7 @@ export function AdminApp({ config, refreshConfig }) {
           <a href="/" target="_blank" rel="noreferrer">
             Buka form publik ↗
           </a>
-          <div className="avatar-row">
-            <span className="avatar">{me.admin.name[0]}</span>
-            <div>
-              {me.admin.name}
-              <small>
-                {me.admin.roleLabel}
-              </small>
-            </div>
-          </div>
+          <AccountMenu admin={me.admin} />
           <button
             className="ghost"
             onClick={() =>
