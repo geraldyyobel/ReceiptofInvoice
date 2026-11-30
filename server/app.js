@@ -1479,6 +1479,32 @@ app.put("/api/admin/admins/:id", superadmin, async (req, res) => {
   clearAdminOtp(old.email);
   res.json({ ok: true });
 });
+app.delete("/api/admin/admins/:id", superadmin, async (req, res) => {
+  const { confirmEmail } = z.object({ confirmEmail: bcuAdminEmail }).parse(req.body);
+  const deleted = await db.$transaction(async (tx) => {
+    const actor = await tx.admin.findUnique({ where: { id: req.admin.id } });
+    if (!actor?.active || actor.role !== "superadmin") throw fail("Khusus Super Admin", 403);
+    const account = await tx.admin.findUnique({ where: { id: req.params.id } });
+    if (!account) throw fail("Admin tidak ditemukan", 404);
+    if (account.id === actor.id) throw fail("Anda tidak dapat menghapus akun sendiri", 409);
+    if (confirmEmail !== account.email.toLowerCase()) throw fail("Email konfirmasi tidak sesuai", 409);
+    if (account.role === "superadmin" && account.active &&
+        await tx.admin.count({ where: { role: "superadmin", active: true } }) <= 1)
+      throw fail("Super Admin aktif terakhir tidak dapat dihapus", 409);
+    await tx.session.deleteMany({ where: { adminId: account.id } });
+    await tx.customHistory.deleteMany({ where: { adminId: account.id } });
+    await tx.adminNotificationRecipient.deleteMany({ where: { adminId: account.id } });
+    await clearMenuOverrides(tx, account.id);
+    await tx.admin.delete({ where: { id: account.id } });
+    await audit(req, "admin.delete", { id: account.id, name: account.name, email: account.email, role: account.role }, null, null, tx);
+    return { email: account.email };
+  }, { isolationLevel: "Serializable" }).catch((error) => {
+    if (error.code === "P2034") throw fail("Data akun berubah. Muat ulang lalu coba kembali.", 409);
+    throw error;
+  });
+  clearAdminOtp(deleted.email);
+  res.json({ ok: true });
+});
 app.get("/vendor/roi-id.js", (req, res) =>
   res
     .type("application/javascript")

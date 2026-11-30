@@ -15,6 +15,8 @@ Login admin hanya berlaku untuk email `@bcupt.id`. `POST /auth/otp/request` deng
 
 Super Admin membuat role kustom dengan `POST /admin/settings/menu-access/roles` dan `{label}`, lalu menyimpan izin melalui endpoint role. `GET /admin/settings/menu-access` menyertakan `roleLabels` untuk pilihan akun. Role `user` memiliki akses tetap ke daftar dan detail master.
 
+Penghapusan akun: `DELETE /admin/admins/:id` khusus Super Admin, memerlukan CSRF dan JSON `{confirmEmail:"email-akun@bcupt.id"}`. Akun sendiri dan Super Admin aktif terakhir dilindungi. Sesi, izin khusus akun, riwayat Undo/Redo akun, dan status penerima notifikasinya dihapus; invoice dan log audit tetap tersimpan. Email BCU yang dihapus dapat mendaftar lagi lewat OTP dengan role User; gunakan status nonaktif untuk memblokir login.
+
 ## Publik
 
 | Metode | Rute | Keterangan |

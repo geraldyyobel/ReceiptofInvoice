@@ -639,7 +639,7 @@ const settingGroups = [
   ],
   ["Unggahan", [["upload_mb", "Batas ukuran (MB)", "number"]]],
 ];
-export function Settings({ onError, refreshConfig, refreshAccess }) {
+export function Settings({ onError, refreshConfig, refreshAccess, admin }) {
   const route = useLocation();
   const requestedTab = route.searchParams.get("tab");
   const tab = Object.hasOwn(settingsTabs, requestedTab) ? settingsTabs[requestedTab] : (route.searchParams.has("mail_oauth") ? "Email / SMTP" : "Umum");
@@ -650,7 +650,8 @@ export function Settings({ onError, refreshConfig, refreshAccess }) {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [testEmail, setTestEmail] = useState(""),
-    [account, setAccount] = useState(null);
+    [account, setAccount] = useState(null),
+    [accountBusy, setAccountBusy] = useState(false);
   function load() {
     return Promise.all([
       api("/admin/settings").then((d) => setS({ ...d, smtp_password: "" })),
@@ -929,11 +930,13 @@ export function Settings({ onError, refreshConfig, refreshAccess }) {
       {account && (
         <Modal
           title={account.id ? "Edit akun admin" : "Tambah akun admin"}
-          onClose={() => setAccount(null)}
+          onClose={() => { if (!accountBusy) setAccount(null); }}
         >
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (accountBusy) return;
+              setAccountBusy(true);
               try {
                 await api(
                   "/admin/admins" + (account.id ? "/" + account.id : ""),
@@ -946,6 +949,8 @@ export function Settings({ onError, refreshConfig, refreshAccess }) {
                 );
               } catch (e) {
                 onError(e);
+              } finally {
+                setAccountBusy(false);
               }
             }}
           >
@@ -997,7 +1002,26 @@ export function Settings({ onError, refreshConfig, refreshAccess }) {
               />
               Aktif
             </label>
-            <button>Simpan akun</button>
+            <div className="button-row">
+              <button disabled={accountBusy}>Simpan akun</button>
+              {account.id && <button type="button" className="danger"
+                disabled={accountBusy || account.id === admin?.id ||
+                  (account.role === "superadmin" && account.active && accounts.filter((a) => a.role === "superadmin" && a.active).length <= 1)}
+                onClick={async () => {
+                  const stored = accounts.find((a) => a.id === account.id);
+                  if (!stored || !window.confirm(`Hapus akun ${stored.email}? Sesi login dan akses akun ini akan dihapus.`)) return;
+                  setAccountBusy(true);
+                  try {
+                    await api("/admin/admins/" + stored.id, { method: "DELETE", body: { confirmEmail: stored.email } });
+                    setAccount(null);
+                    await load();
+                    setMessage("Akun admin berhasil dihapus.");
+                  } catch (e) { onError(e); }
+                  finally { setAccountBusy(false); }
+                }}>Hapus akun</button>}
+            </div>
+            {account.id === admin?.id && <small>Akun yang sedang Anda gunakan tidak dapat dihapus.</small>}
+            {account.id && <small>Email BCU yang dihapus dapat mendaftar kembali lewat OTP sebagai User. Nonaktifkan akun jika ingin memblokir login.</small>}
           </form>
         </Modal>
       )}

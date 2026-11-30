@@ -236,6 +236,39 @@ test("URL admin: tautan langsung, history, tab, filter dan otorisasi", async (t)
         assert.equal(admin.roleLabel, "Operator Penagihan");
       } finally { await operator.close(); }
     });
+    await t.test("hapus akun melalui dialog: konfirmasi, otorisasi, sesi dan data invoice", async () => {
+      const target = await db.admin.findUniqueOrThrow({ where: { email: "routes-custom-role@bcupt.id" } });
+      const csrf = (await (await context.request.get(origin + "/api/csrf")).json()).token;
+      const headers = { "X-CSRF-Token": csrf };
+      const url = origin + "/api/admin/admins/";
+      const me = await db.admin.findUniqueOrThrow({ where: { email: process.env.ADMIN_EMAIL } });
+      assert.equal((await context.request.delete(url + me.id, { headers, data: { confirmEmail: me.email } })).status(), 409);
+      assert.equal((await context.request.delete(url + target.id, { data: { confirmEmail: target.email } })).status(), 403);
+      assert.equal((await context.request.delete(url + target.id, { headers, data: { confirmEmail: "wrong@bcupt.id" } })).status(), 409);
+      const reader = await browser.newContext();
+      const token = (await (await reader.request.get(origin + "/api/csrf")).json()).token;
+      await reader.request.post(origin + "/api/auth/login", { headers: { "X-CSRF-Token": token }, data: { email: target.email, password: "RoleBaru!2026" } });
+      assert.equal((await reader.request.delete(url + target.id, { headers: { "X-CSRF-Token": token }, data: { confirmEmail: target.email } })).status(), 403);
+      await db.customHistory.create({ data: { id: "delete-account-history", mode: "internal", adminId: target.id, undo: [], redo: [] } });
+      await db.setting.create({ data: { key: "admin_menu:account:" + target.id, value: { data: true } } });
+      const invoices = await db.submission.count(), custom = await db.customRow.count();
+      await page.goto(origin + "/admin/settings?tab=akun");
+      await page.locator(".version-list .between").filter({ hasText: target.email }).getByRole("button", { name: "Edit", exact: true }).click();
+      const edit = page.getByRole("dialog", { name: "Edit akun admin" });
+      page.once("dialog", d => d.dismiss()); await edit.getByRole("button", { name: "Hapus akun", exact: true }).click();
+      assert.ok(await edit.isVisible()); assert.ok(await db.admin.findUnique({ where: { id: target.id } }));
+      page.once("dialog", d => d.accept()); await edit.getByRole("button", { name: "Hapus akun", exact: true }).click();
+      await edit.waitFor({ state: "hidden" }); await page.getByText("Akun admin berhasil dihapus.", { exact: true }).waitFor();
+      assert.equal(await db.admin.findUnique({ where: { id: target.id } }), null);
+      assert.equal(await db.session.count({ where: { adminId: target.id } }), 0);
+      assert.equal(await db.customHistory.count({ where: { adminId: target.id } }), 0);
+      assert.equal(await db.setting.count({ where: { key: "admin_menu:account:" + target.id } }), 0);
+      assert.equal((await reader.request.get(origin + "/api/admin/submissions")).status(), 401);
+      assert.equal(await db.submission.count(), invoices); assert.equal(await db.customRow.count(), custom);
+      assert.ok(await db.activityLog.findFirst({ where: { action: "admin.delete" } }));
+      assert.equal((await context.request.delete(url + target.id, { headers, data: { confirmEmail: target.email } })).status(), 404);
+      await reader.close();
+    });
   } finally {
     await browser.close(); await closeBrowser(); await new Promise((r) => server.close(r)); await db.$disconnect();
   }
