@@ -1394,6 +1394,9 @@ td .reference-cell {
 .custom-table tbody tr[tabindex="0"]:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
 .custom-table .custom-row-active { outline: 3px solid var(--primary); outline-offset: -3px; }
 .custom-table .custom-row-active td:first-child { box-shadow: inset 5px 0 var(--primary); }
+.custom-book-flag { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; width: 20px; height: 20px; border: 1px solid; border-radius: 50%; font-size: 13px; font-weight: 800; line-height: 1; }
+.custom-book-flag.followup { color: #854d0e; background: #fef3c7; border-color: #dba94a; }
+.custom-book-flag.problem { color: #b91c1c; background: #fee2e2; border-color: #ed9b9b; }
 .custom-panel-overlay { position: fixed; inset: 0; z-index: 200; background: #10251f70; display: flex; align-items: center; justify-content: center; }
 .custom-row-panel { width: min(1040px, calc(100vw - 40px)); height: min(92dvh, 960px); background: #fff; display: flex; flex-direction: column; box-shadow: 0 12px 50px #10251f30; outline: none; border-radius: 10px; overflow: hidden; }
 .custom-panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--bg, #f5f8f3); }

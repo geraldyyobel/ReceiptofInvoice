@@ -482,6 +482,11 @@ export function CustomTable({ onError, admin, mode, config }) {
                   <td>
                     <div className="inline custom-book-actions">
                       <b>{r.bookNumber ?? "—"}</b>
+                      {["followup", "problem"].includes(r.reviewFlag) && <span
+                        className={`custom-book-flag ${r.reviewFlag}`}
+                        role="img" aria-label={r.reviewFlag === "problem" ? "Bermasalah" : "Perlu tindak lanjut"}
+                        title={r.reviewFlag === "problem" ? "Bermasalah" : "Perlu tindak lanjut"}
+                      >{r.reviewFlag === "problem" ? "!" : "⚑"}</span>}
                       <button className="secondary small" onClick={() => openPanel(r)}>Detail →</button>
                       <button
                         className="ghost tiny"

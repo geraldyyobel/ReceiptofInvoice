@@ -145,8 +145,13 @@ test("panel detail kustom: desktop/mobile, draf, konflik, navigasi, izin dan res
         await page.waitForFunction(() => !document.querySelector('.custom-panel-review input[type="checkbox"]').checked);
         await panel.getByRole("button", { name: "Redo", exact: false }).click(); await page.waitForFunction(() => document.querySelector('.custom-panel-review input[type="checkbox"]').checked);
         await saveReview(page, "reviewFlag", () => panel.getByRole("button", { name: "Perlu tindak lanjut" }).click());
+        const bookCell = page.locator('tr[data-book-number="1"][data-book-year="2091"] td:first-child');
+        await bookCell.getByRole("img", { name: "Perlu tindak lanjut", exact: true }).waitFor();
         await saveReview(page, "reviewFlag", () => panel.getByRole("button", { name: "Bermasalah", exact: true }).click());
+        await bookCell.getByRole("img", { name: "Bermasalah", exact: true }).waitFor();
+        assert.equal(await bookCell.getByRole("img", { name: "Perlu tindak lanjut", exact: true }).count(), 0);
         await saveReview(page, "reviewFlag", () => panel.getByRole("button", { name: "Hapus penanda" }).click());
+        assert.equal(await bookCell.locator(".custom-book-flag").count(), 0);
         const note = panel.getByLabel("Catatan review", { exact: true }); await note.fill("x".repeat(2001)); assert.equal((await note.inputValue()).length, 2000);
         await saveReview(page, "reviewNote", () => note.press("Tab"));
         assert.equal(bodies.every((b) => ["reviewChecked", "reviewFlag", "reviewNote"].filter((k) => Object.hasOwn(b, k)).length === 1), true);
