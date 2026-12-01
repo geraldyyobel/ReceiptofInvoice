@@ -148,8 +148,10 @@ test("login OTP admin aktif BCU, pembatasan dan sesi", async (t) => {
         const created = await db.admin.findUniqueOrThrow({ where: { email } });
         assert.equal(created.role, "user");
         assert.equal(created.active, true);
+        assert.equal(created.passwordSet, false);
         const me = await (await page.request.get(origin + "/api/auth/me")).json();
         assert.deepEqual(me.admin.menus, ["data"]);
+        assert.equal(me.admin.hasPassword, false);
         for (const mode of ["internal", "eksternal"]) {
           const get = (resource) => page.request.get(origin + "/api/admin/" + resource, { headers: { "X-ROI-Mode": mode } });
           assert.equal((await get("submissions")).status(), 200);

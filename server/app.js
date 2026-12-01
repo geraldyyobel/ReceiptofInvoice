@@ -1,4 +1,5 @@
 import { registerNotifications } from "./notifications.js";
+import { hasAccountPassword } from "./password-state.js";
 import { adminModes, globalAdminApi, masterReaderRole } from "../shared/admin-routing.js";
 import { validateEmailTemplate } from "../shared/email-placeholders.js";
 import { previewEmail } from "./email-template.js";
@@ -193,7 +194,7 @@ async function finishAdminLogin(req, res, admin, method) {
   await audit(req, "auth.login", null, { method }, null);
   const access = await resolveAdminAccess(admin);
   res.cookie("roi_session", token, { ...cookieOptions, expires: expiresAt }).json({
-    admin: { id: admin.id, name: admin.name, email: admin.email, role: admin.role, ...access },
+    admin: { id: admin.id, name: admin.name, email: admin.email, role: admin.role, hasPassword: await hasAccountPassword(admin), ...access },
     mode: null,
   });
 }
@@ -229,6 +230,7 @@ app.get("/api/auth/me", async (req, res) =>
           name: req.admin.name,
           email: req.admin.email,
           role: req.admin.role,
+          hasPassword: await hasAccountPassword(req.admin),
           ...await resolveAdminAccess(req.admin),
         }
       : null,
@@ -254,22 +256,23 @@ const mode = (req, res, next) =>
     : next(fail("Pilih mode terlebih dahulu", 409));
 app.post("/api/auth/password", admin, limiter("login_limit", 15, 5), async (req, res) => {
   const password = z.string().min(1).max(72).refine((v) => Buffer.byteLength(v, "utf8") <= 72, "Password maksimal 72 byte UTF-8");
-  const b = z.object({ currentPassword: password, newPassword: password, confirmPassword: password }).parse(req.body);
+  const b = z.object({ currentPassword: z.string().max(72).optional(), newPassword: password, confirmPassword: password }).parse(req.body);
+  const hasPassword = await hasAccountPassword(req.admin);
   if (b.newPassword !== b.confirmPassword) throw fail("Konfirmasi password tidak sama", 422);
   const s = await settings();
   if (b.newPassword.length < Number(s.password_min) || !/[a-z]/.test(b.newPassword) || !/[A-Z]/.test(b.newPassword) || !/\d/.test(b.newPassword))
     throw fail(`Password minimal ${s.password_min} karakter, huruf besar, kecil, dan angka`, 422);
-  if (!await bcrypt.compare(b.currentPassword, req.admin.password)) throw fail("Password saat ini salah", 422);
-  if (b.newPassword === b.currentPassword) throw fail("Password baru harus berbeda dari password saat ini", 422);
+  if (hasPassword && (!b.currentPassword || Buffer.byteLength(b.currentPassword, "utf8") > 72 || !await bcrypt.compare(b.currentPassword, req.admin.password))) throw fail("Password saat ini salah", 422);
+  if (hasPassword && b.newPassword === b.currentPassword) throw fail("Password baru harus berbeda dari password saat ini", 422);
   const hashed = await bcrypt.hash(b.newPassword, 12);
   await db.$transaction(async (tx) => {
-    const updated = await tx.admin.updateMany({ where: { id: req.admin.id, password: req.admin.password, active: true }, data: { password: hashed } });
+    const updated = await tx.admin.updateMany({ where: { id: req.admin.id, password: req.admin.password, passwordSet: req.admin.passwordSet, active: true }, data: { password: hashed, passwordSet: true } });
     if (!updated.count) throw fail("Akun berubah. Silakan masuk kembali.", 409);
     const removed = await tx.session.deleteMany({ where: { adminId: req.admin.id, id: { not: req.session.id } } });
-    await audit(req, "admin.password_change", null, { sessionsRevoked: removed.count }, null, tx);
+    await audit(req, "admin.password_change", null, { sessionsRevoked: removed.count, firstPassword: !hasPassword }, null, tx);
   });
   clearAdminOtp(req.admin.email);
-  res.json({ message: "Password berhasil diubah. Sesi di perangkat lain telah diakhiri." });
+  res.json({ hasPassword: true, message: `Password berhasil ${hasPassword ? "diubah" : "dibuat"}. Sesi di perangkat lain telah diakhiri.` });
 });
 app.use("/api/email/oauth", (req, res) => {
   res.clearCookie("roi_mail_oauth", { path: "/api/email/oauth", httpOnly: true, sameSite: "lax", secure: production });
@@ -1442,6 +1445,7 @@ app.post("/api/admin/admins", superadmin, async (req, res) => {
       ...b,
       email: b.email.toLowerCase(),
       password: await bcrypt.hash(b.password, 12),
+      passwordSet: true,
     },
   });
   await audit(
@@ -1476,6 +1480,7 @@ app.put("/api/admin/admins/:id", superadmin, async (req, res) => {
         ...b,
         email: b.email.toLowerCase(),
         password: b.password ? await bcrypt.hash(b.password, 12) : undefined,
+        passwordSet: b.password ? true : undefined,
       },
     });
     await tx.session.deleteMany({ where: { adminId: old.id } });

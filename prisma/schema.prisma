@@ -10,6 +10,7 @@ model Admin {
   email String @unique
   name String
   password String
+  passwordSet Boolean?
   role String @default("admin")
   active Boolean @default(true)
   createdAt DateTime @default(now())

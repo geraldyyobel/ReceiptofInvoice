@@ -118,7 +118,7 @@ export function registerAdminOtp(app, limiter, finishLogin) {
     try {
       created = await db.$transaction(async (tx) => {
         const user = await tx.admin.create({
-          data: { email, name: email.split("@")[0].slice(0, 150), role: masterReaderRole, password },
+          data: { email, name: email.split("@")[0].slice(0, 150), role: masterReaderRole, password, passwordSet: false },
         });
         await audit(req, "admin.create_from_otp", null, { id: user.id, email, role: user.role }, null, tx);
         return user;
