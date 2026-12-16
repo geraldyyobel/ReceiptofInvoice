@@ -54,15 +54,19 @@ export function CustomPresence({ api }) {
 
   const admins = status?.api === api ? status.admins : undefined;
   return (
-    <div className="custom-presence" role="status" aria-label="Admin aktif di Tabel Kustom">
-      {admins?.length ? (
-        <>
-          <span>{admins.length} admin lain di tabel ini:</span>
-          <ul>{admins.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
-        </>
-      ) : (
-        <span>{admins === undefined ? "Memeriksa admin aktif…" : admins === null ? "Status admin aktif tidak tersedia" : "Tidak ada admin lain di tabel ini"}</span>
-      )}
-    </div>
+    <section className="custom-presence" aria-label="Admin lain online">
+      <strong className="custom-presence-label">Admin lain online</strong>
+      <div className="custom-presence-status" role="status" aria-label="Admin aktif di Tabel Kustom">
+        {admins?.length ? (
+          <>
+            <span>{admins.length} admin lain di tabel ini:</span>
+            <ul>{admins.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
+          </>
+        ) : (
+          <span>{admins === undefined ? "Memeriksa admin aktif…" : admins === null ? "Status admin aktif tidak tersedia" : "Tidak ada admin lain di tabel ini"}</span>
+        )}
+      </div>
+      <small>Menampilkan rekan yang membuka Tabel Kustom di mode yang sama.</small>
+    </section>
   );
 }
