@@ -157,6 +157,42 @@ test("panel detail kustom: desktop/mobile, draf, konflik, navigasi, izin dan res
         await row.getByRole("button", { name: "Detail", exact: false }).click(); await panel.waitFor();
       } finally { await page.close(); }
     });
+    await t.test("warna baris tetap berupa draf sampai diterapkan", async () => {
+      const page = await context.newPage();
+      try {
+        await page.goto(origin + "/admin/internal/tabel-kustom");
+        await page.getByLabel("Tahun buku tabel kustom").selectOption("2091");
+        const row = page.locator('tr[data-book-number="1"][data-book-year="2091"]');
+        const picker = page.getByRole("dialog", { name: "Warna baris" });
+        const storedColor = async () => (await db.customRow.findUniqueOrThrow({ where: { id: first.id } })).color;
+        const initial = await storedColor();
+        const patches = [];
+        page.on("request", (req) => {
+          if (req.method() === "PATCH" && req.url().endsWith("/custom/rows/" + first.id)) patches.push(req.postDataJSON());
+        });
+
+        await row.getByRole("button", { name: "Warna baris" }).click();
+        const input = picker.getByLabel("Warna", { exact: true });
+        await input.fill("#aabbcc");
+        await input.fill("#ffeedd");
+        assert.equal(await input.inputValue(), "#ffeedd");
+        assert.deepEqual(patches, []);
+        await picker.getByRole("button", { name: "Batal", exact: true }).click();
+        assert.equal(await storedColor(), initial);
+
+        await row.getByRole("button", { name: "Warna baris" }).click();
+        assert.equal(await input.inputValue(), initial || "#ffffff");
+        await picker.getByLabel("Preset warna").selectOption("#dff1e5");
+        const saved = page.waitForResponse((res) => isRow(res, "PATCH"));
+        await picker.getByRole("button", { name: "Terapkan", exact: true }).click();
+        assert.equal((await saved).status(), 200);
+        await picker.waitFor({ state: "hidden" });
+        assert.deepEqual(patches, [{ color: "#dff1e5" }]);
+        assert.equal(await storedColor(), "#dff1e5");
+      } finally {
+        await page.close();
+      }
+    });
     await t.test("seluruh tipe field, kolom tersembunyi dan pembanding master", async () => {
       const page = await openPage(); try {
         const panel = dialog(page); await panel.getByText("Master: PT Master Panel Uji", { exact: true }).waitFor();

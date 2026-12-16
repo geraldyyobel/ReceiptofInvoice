@@ -187,6 +187,20 @@ export function CustomTable({ onError, admin, mode, config }) {
   const cell = (row, col) => lookup.get(row.id)?.get(col.id),
     value = (row, col) => cell(row, col)?.value ?? "";
   const cols = data.columns.filter((c) => !c.hidden), rows = data.rows;
+  function saveSelectedColor(color) {
+    if (busy || pendingWrites.current) return;
+    void act(async () => {
+      if (selected.kind === "row") {
+        await api("/admin/custom/rows/" + selected.row.id, {
+          method: "PATCH",
+          body: { color },
+        });
+      } else {
+        await updateCell(selected.row, selected.col, { color });
+      }
+      setSelected(null);
+    });
+  }
   async function updateCell(row, col, patch) {
     mutationEpoch.current++;
     pendingWrites.current++;
@@ -493,7 +507,7 @@ export function CustomTable({ onError, admin, mode, config }) {
                       <button
                         className="ghost tiny"
                         aria-label="Warna baris"
-                        onClick={() => setSelected({ kind: "row", row: r })}
+                        onClick={() => setSelected({ kind: "row", row: r, color: r.color ?? null })}
                       >
                         ◉
                       </button>
@@ -791,26 +805,28 @@ export function CustomTable({ onError, admin, mode, config }) {
       {selected && (
         <Modal
           title={"Warna " + (selected.kind === "row" ? "baris" : "sel")}
-          onClose={() => setSelected(null)}
+          onClose={() => { if (!busy) setSelected(null); }}
         >
-          <Color
-            value={
-              selected.kind === "row"
-                ? selected.row.color
-                : cell(selected.row, selected.col)?.color
-            }
-            onChange={(color) =>
-              act(async () => {
-                if (selected.kind === "row")
-                  await api("/admin/custom/rows/" + selected.row.id, {
-                    method: "PATCH",
-                    body: { color },
-                  });
-                else await updateCell(selected.row, selected.col, { color });
-                setSelected(null);
-              })
-            }
-          />
+          {selected.kind === "row" ? (
+            <>
+              <Color
+                value={selected.color}
+                onChange={(color) => setSelected((draft) => ({ ...draft, color }))}
+              />
+              <div className="button-row">
+                <button type="button" className="secondary" disabled={busy} onClick={() => setSelected(null)}>Batal</button>
+                <button
+                  type="button"
+                  disabled={busy || selected.color === (selected.row.color ?? null)}
+                  onClick={() => saveSelectedColor(selected.color)}
+                >
+                  {busy ? "Menyimpan…" : "Terapkan"}
+                </button>
+              </div>
+            </>
+          ) : (
+            <Color value={cell(selected.row, selected.col)?.color} onChange={saveSelectedColor} />
+          )}
         </Modal>
       )}
     </div>
