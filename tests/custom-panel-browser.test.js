@@ -85,7 +85,44 @@ test("panel detail kustom: desktop/mobile, draf, konflik, navigasi, izin dan res
       assert.equal((await anonymous.request.get(origin + "/api/admin/custom/rows/" + first.id)).status(), 401); await anonymous.close();
       const readerAccount = await db.admin.create({ data: { name: "Pembaca master", email: "panel-reader@bcupt.id", role: "user", password: await bcrypt.hash("PanelUji!2026", 4) } });
       const reader = await browser.newContext(); await login(reader, readerAccount.email, "PanelUji!2026");
+      const readerCsrf = (await (await reader.request.get(origin + "/api/csrf")).json()).token;
+      assert.equal((await reader.request.post(origin + "/api/admin/custom/presence/" + "a".repeat(32), {
+        headers: { "X-ROI-Mode": "internal", "X-CSRF-Token": readerCsrf },
+      })).status(), 403);
       assert.equal((await reader.request.get(origin + "/api/admin/custom/rows/" + first.id, { headers: { "X-ROI-Mode": "internal" } })).status(), 403); await reader.close();
+    });
+    await t.test("daftar admin aktif mengikuti mode dan menghitung satu akun sekali", async () => {
+      const colleague = await db.admin.create({ data: { name: "Rekan Tabel Kustom", email: "panel-presence@bcupt.id", role: "admin", password: await bcrypt.hash("PanelUji!2026", 4) } });
+      const other = await browser.newContext();
+      const viewer = await context.newPage();
+      const presence = (page) => page.getByRole("status", { name: "Admin aktif di Tabel Kustom" });
+      const tableUrl = (mode) => origin + "/admin/" + mode + "/tabel-kustom";
+      try {
+        await login(other, colleague.email, "PanelUji!2026");
+        const peer = await other.newPage(), secondTab = await other.newPage();
+        await viewer.clock.install();
+        await viewer.goto(tableUrl("internal"));
+        await presence(viewer).getByText("Tidak ada admin lain di tabel ini", { exact: true }).waitFor();
+        await peer.goto(tableUrl("eksternal"));
+        await presence(peer).getByText("Tidak ada admin lain di tabel ini", { exact: true }).waitFor();
+        await peer.goto(tableUrl("internal"));
+        await presence(peer).getByText("1 admin lain di tabel ini:", { exact: true }).waitFor();
+        await secondTab.goto(tableUrl("internal"));
+        await presence(secondTab).getByText("1 admin lain di tabel ini:", { exact: true }).waitFor();
+        await viewer.clock.runFor(15_000);
+        await presence(viewer).getByText(colleague.name, { exact: true }).waitFor();
+        assert.equal(await presence(viewer).getByText(colleague.name, { exact: true }).count(), 1);
+        for (const page of [peer, secondTab]) {
+          const leave = page.waitForResponse((res) => res.url().includes("/custom/presence/") && res.request().method() === "DELETE");
+          await page.locator('a[href="/admin/internal/data-form"]').click();
+          assert.equal((await leave).status(), 200);
+        }
+        await viewer.clock.runFor(15_000);
+        await presence(viewer).getByText("Tidak ada admin lain di tabel ini", { exact: true }).waitFor();
+      } finally {
+        await viewer.close();
+        await other.close();
+      }
     });
     await t.test("timer pencarian awal tidak mengembalikan pagination ke halaman pertama", async () => {
       const page = await context.newPage();

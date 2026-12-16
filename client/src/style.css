@@ -1366,6 +1366,9 @@ td .reference-cell {
 .custom-workspace .table-paper { margin: 0; }
 .custom-intro { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .custom-intro > p { margin: 0; flex: 1; font-size: 12px; color: #596963; }
+.custom-presence { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 24px; margin-bottom: 8px; color: #596963; font-size: 12px; }
+.custom-presence ul { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.custom-presence li { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--primary); background: #fff; overflow-wrap: anywhere; }
 .custom-help { position: relative; font-size: 12px; }
 .custom-help > div { position: absolute; top: 28px; right: 0; width: min(520px, 85vw); padding: 12px; z-index: 35; background: #fff; box-shadow: 0 4px 18px #10251f26; border: 1px solid var(--line); border-radius: 7px; }
 .custom-workspace .toolbar { gap: 6px; margin: 0 0 8px; }

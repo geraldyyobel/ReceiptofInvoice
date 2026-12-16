@@ -4,6 +4,7 @@ import { Busy, Modal, Notice, Color, Pager } from "./ui";
 import { CustomBackups } from "./custom-backups";
 import { indexCells } from "../../shared/table-data";
 import { CustomRowPanel } from "./custom-panel";
+import { CustomPresence } from "./custom-presence";
 import { dirtyReview, displayCell } from "../../shared/custom-panel-state";
 export function CustomTable({ onError, admin, mode, config }) {
   const { api, download } = useMemo(() => modeClient(mode), [mode]);
@@ -243,6 +244,7 @@ export function CustomTable({ onError, admin, mode, config }) {
       </Notice>
       <p className="muted">Undo/Redo menyimpan hingga 50 perubahan per mode. Ctrl+Z, Ctrl+Y atau Ctrl+Shift+Z berlaku saat tidak mengetik. Ekspor mencakup seluruh hasil filter, bukan hanya halaman ini.</p>
       </div></details></div>
+      <CustomPresence api={api} />
       <Notice type="success">{message}</Notice>
       {!!draftCount && <Notice>Ada draf pada {draftCount} baris. Buka kembali detail baris untuk melanjutkan penyimpanan.</Notice>}
       <div className="toolbar wrap">

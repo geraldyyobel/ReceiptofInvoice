@@ -13,6 +13,7 @@ import { registerCustomEditingRoutes } from "./custom-editing.js";
 import { customHistoryStatus } from "./custom-history.js";
 import { customBackupSnapshot } from "./custom-backups.js";
 import { customPage } from "./custom-query.js";
+import { registerCustomPresence } from "./custom-presence.js";
 import { exportCustom } from "./custom-export.js";
 import { nextBookNumber, receiptYear, bookYearFilter, bookYears } from "./bookkeeping.js";
 import helmet from "helmet";
@@ -1018,6 +1019,7 @@ app.post("/api/admin/template/preview/:format", async (req, res) => {
     .send(req.params.format === "pdf" ? await pdfBuffer(html) : html);
 });
 // Separate editable workspace: these routes never update submissions/submission_values.
+registerCustomPresence(app);
 app.get("/api/admin/custom", async (req, res) =>
   res.json({ ...(await customPage(req.mode, req.query)), history: await customHistoryStatus(db, req) }),
 );
