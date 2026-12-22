@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
+import { BellIcon } from "./icons";
 import { api, date, modeClient } from "./api";
 import { Modal, Notice, Busy, Pager } from "./ui";
 import { useLocation, queryUpdate } from "./navigation";
@@ -88,7 +89,7 @@ export function NotificationBell({ onOpen }) {
     return () => { active = false; clearInterval(timer); window.removeEventListener("roi-notifications-changed", load); document.removeEventListener("visibilitychange", load); };
   }, []);
   return <><button ref={trigger} className={`secondary small notification-bell ${count ? "has-unread" : ""}`} onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} aria-label={`Notifikasi, ${count} belum dibaca`}>
-    🔔 Notifikasi <span className="notification-count" aria-live="polite">{count > 99 ? "99+" : count}</span>
+    <BellIcon /> Notifikasi <span className="notification-count" aria-live="polite">{count > 99 ? "99+" : count}</span>
   </button>
     {open && <NotificationPopup onClose={close} trigger={trigger} onViewAll={() => { close(); onOpen(); }} />}
   </>;
@@ -147,7 +148,7 @@ function NotificationPopup({ onClose, onViewAll, trigger }) {
     </div>
   </Modal></div>, document.body);
 }
-export function Notifications({ admin, onError }) {
+export function Notifications({ admin, onError, readOnly }) {
   const { api, download } = modeClient();
   const route = useLocation();
   const box = route.searchParams.get("tab") === "sent" ? "sent" : "inbox";
@@ -191,7 +192,7 @@ export function Notifications({ admin, onError }) {
     <Notice>Pesan dan pengingat khusus mode aktif. Notifikasi muncul saat waktunya tiba dan tetap tersimpan jika penerima belum membuka aplikasi. Panel memeriksa pembaruan setiap 15 detik. Pengingat ini ditampilkan di aplikasi, tanpa email atau notifikasi sistem laptop.</Notice>
     <Notice type="success">{message}</Notice>
     <div className="toolbar wrap">
-      <button disabled={busy} onClick={openCompose}>＋ Buat notifikasi / pengingat</button>
+      {!readOnly && <button disabled={busy} onClick={openCompose}>＋ Buat notifikasi / pengingat</button>}
       <button className={box === "inbox" ? "" : "secondary"} onClick={() => queryUpdate({ tab: "inbox", page: null })}>Kotak masuk</button>
       <button className={box === "sent" ? "" : "secondary"} onClick={() => queryUpdate({ tab: "sent", page: null })}>Terkirim / terjadwal</button>
       {box === "inbox" && <><label className="check-label"><input type="checkbox" checked={unread} onChange={(e) => queryUpdate({ unread: e.target.checked ? "1" : null, page: null })} />Belum dibaca saja</label>
@@ -206,7 +207,7 @@ export function Notifications({ admin, onError }) {
           <p className="muted">{n.kind === "reminder" ? "Pengingat" : "Informasi"} · {n.priority === "urgent" ? "Penting · " : ""}{date(n.dueAt)} · Dari {n.authorName}</p>
           <p className="notification-message">{n.message}</p>
           {box === "sent" ? <><small>{n.recipients.filter((r) => r.readAt).length} dari {n.recipients.length} penerima sudah membaca</small>
-            {!n.canceledAt && <button className="secondary small" disabled={busy} onClick={() => { if (confirm("Batalkan notifikasi ini untuk seluruh penerima?")) act(`/admin/notifications/${n.id}/cancel`); }}>Batalkan notifikasi</button>}</>
+            {!readOnly && !n.canceledAt && <button className="secondary small" disabled={busy} onClick={() => { if (confirm("Batalkan notifikasi ini untuk seluruh penerima?")) act(`/admin/notifications/${n.id}/cancel`); }}>Batalkan notifikasi</button>}</>
             : !read && <button className="secondary small" disabled={busy} onClick={() => act(`/admin/notifications/${n.id}/read`)}>Tandai dibaca</button>}
         </article>;
       })}

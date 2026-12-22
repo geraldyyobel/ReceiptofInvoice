@@ -4,14 +4,16 @@ import { Busy, Modal, Notice, Color, Pager } from "./ui";
 import { CustomBackups } from "./custom-backups";
 import { indexCells } from "../../shared/table-data";
 import { CustomRowPanel } from "./custom-panel";
-import { CustomPresence } from "./custom-presence";
+import { CustomPresence, RowEditors, useCustomPresence } from "./custom-presence";
 import { dirtyReview, displayCell } from "../../shared/custom-panel-state";
-export function CustomTable({ onError, admin, mode, config }) {
+export function CustomTable({ onError, admin, mode, config, readOnly }) {
   const { api, download } = useMemo(() => modeClient(mode), [mode]);
   const [panelId, setPanelId] = useState(null), [draftCount, setDraftCount] = useState(0);
+  const { admins, editors, markEditing } = useCustomPresence(api, panelId);
   const panelRows = useRef([]), rowElements = useRef(new Map()), tableFallback = useRef(null),
     refreshAfterPanel = useRef(false), historySerial = useRef(0), draftCache = useRef(null);
   const draftKey = `roi:custom-panel:v1:${admin?.id || "admin"}:${mode}`;
+  if (readOnly && !draftCache.current) draftCache.current = new Map();
   if (!draftCache.current) {
     try { draftCache.current = new Map(JSON.parse(sessionStorage.getItem(draftKey) || "[]")); }
     catch { draftCache.current = new Map(); }
@@ -41,6 +43,7 @@ export function CustomTable({ onError, admin, mode, config }) {
   queryRef.current = query;
   const lookup = useMemo(() => indexCells(data?.cells || []), [data?.cells]);
   function persistPanel(state) {
+    if (readOnly) return;
     draftCache.current.set(state.row.id, state);
     const drafts = [...draftCache.current].filter(([, entry]) => dirtyReview(entry).length || Object.keys(entry.cellDrafts || {}).length);
     try { sessionStorage.setItem(draftKey, JSON.stringify(drafts)); } catch { /* Keep drafts in memory when browser storage is unavailable. */ }
@@ -149,6 +152,7 @@ export function CustomTable({ onError, admin, mode, config }) {
   }
   useEffect(() => {
     const handler = (e) => {
+      if (readOnly) return;
       if (
         !(e.ctrlKey || e.metaKey) ||
         e.altKey ||
@@ -245,7 +249,7 @@ export function CustomTable({ onError, admin, mode, config }) {
   }
   return (
     <div className="custom-workspace">
-      <div className="custom-intro"><p>Salinan kerja invoice. Klik <b>Detail</b> untuk meninjau dan mengedit.</p>
+      <div className="custom-intro"><p>Salinan kerja invoice. Klik <b>Detail</b> untuk meninjau{!readOnly && " dan mengedit"}.</p>
       <details className="custom-help"><summary>Panduan</summary><div>
       <Notice>
         Setiap form masuk otomatis ditambahkan sebagai baris baru. Edit, warna,
@@ -258,10 +262,10 @@ export function CustomTable({ onError, admin, mode, config }) {
       </Notice>
       <p className="muted">Undo/Redo menyimpan hingga 50 perubahan per mode. Ctrl+Z, Ctrl+Y atau Ctrl+Shift+Z berlaku saat tidak mengetik. Ekspor mencakup seluruh hasil filter, bukan hanya halaman ini.</p>
       </div></details></div>
-      <CustomPresence api={api} />
+      <CustomPresence admins={admins} />
       <Notice type="success">{message}</Notice>
       {!!draftCount && <Notice>Ada draf pada {draftCount} baris. Buka kembali detail baris untuk melanjutkan penyimpanan.</Notice>}
-      <div className="toolbar wrap">
+      {!readOnly && <div className="toolbar wrap">
         <button
           className="secondary"
           disabled={busy || saving > 0}
@@ -348,7 +352,7 @@ export function CustomTable({ onError, admin, mode, config }) {
             ↓ {ext.toUpperCase()}
           </button>
         ))}
-      </div>
+      </div>}
       <div className="filterbar">
         <label>Tahun buku
           <select aria-label="Tahun buku tabel kustom" value={year} disabled={busy || saving > 0} onChange={(e) => { setYear(e.target.value); setPage(1); }}>
@@ -374,7 +378,7 @@ export function CustomTable({ onError, admin, mode, config }) {
             setQ(e.target.value);
           }}
         />
-        <details className="column-menu custom-view-options"><summary>View tersimpan</summary><div className="column-popover">
+        {!readOnly && <details className="column-menu custom-view-options"><summary>View tersimpan</summary><div className="column-popover">
         <select
           aria-label="View tersimpan"
           value=""
@@ -427,7 +431,7 @@ export function CustomTable({ onError, admin, mode, config }) {
             </option>
           ))}
         </select>
-        </div></details>
+        </div></details>}
       </div>
       {loading && <Busy>Memuat halaman…</Busy>}
       <section className="paper table-paper" aria-busy={loading} tabIndex={-1} ref={tableFallback}>
@@ -439,11 +443,11 @@ export function CustomTable({ onError, admin, mode, config }) {
                 {cols.map((c) => (
                   <th
                     key={c.id}
-                    draggable
+                    draggable={!readOnly}
                     onDragStart={() => setDrag(c.id)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => {
-                      if (!drag || drag === c.id) return;
+                      if (readOnly || !drag || drag === c.id) return;
                       const a = [...data.columns],
                         from = a.findIndex((x) => x.id === drag),
                         to = a.findIndex((x) => x.id === c.id),
@@ -471,7 +475,7 @@ export function CustomTable({ onError, admin, mode, config }) {
                       >
                         {c.label} ↕
                       </button>
-                      <button
+                      {!readOnly && <button
                         className="ghost tiny"
                         aria-label="Pengaturan kolom"
                         onClick={() =>
@@ -479,7 +483,7 @@ export function CustomTable({ onError, admin, mode, config }) {
                         }
                       >
                         ⚙
-                      </button>
+                      </button>}
                     </div>
                   </th>
                 ))}
@@ -504,7 +508,7 @@ export function CustomTable({ onError, admin, mode, config }) {
                         title={r.reviewFlag === "problem" ? "Bermasalah" : "Perlu tindak lanjut"}
                       >{r.reviewFlag === "problem" ? "!" : "⚑"}</span>}
                       <button className="secondary small" onClick={() => openPanel(r)}>Detail →</button>
-                      <button
+                      {!readOnly && <><button
                         className="ghost tiny"
                         aria-label="Warna baris"
                         onClick={() => setSelected({ kind: "row", row: r, color: r.color ?? null })}
@@ -524,9 +528,10 @@ export function CustomTable({ onError, admin, mode, config }) {
                         }}
                       >
                         ✕
-                      </button>
+                      </button></>}
                     </div>
                     <div className="custom-row-meta"><small>Tahun {r.bookYear ?? "—"}</small><small>{r.masterId ? "Salinan master" : "Baris manual"}</small></div>
+                    <RowEditors names={editors.get(r.id)} />
                   </td>
                   {cols.map((c) => (
                     <td
@@ -539,7 +544,7 @@ export function CustomTable({ onError, admin, mode, config }) {
                     >
                       <div className="cell-wrap">
                         <span className={c.code === "nomor_referensi" ? "custom-cell-value reference-cell" : "custom-cell-value"} title={displayCell(value(r, c))}>{displayCell(value(r, c))}</span>
-                        <button
+                        {!readOnly && <button
                           className="cell-color"
                           aria-label="Warna sel"
                           onClick={() =>
@@ -547,7 +552,7 @@ export function CustomTable({ onError, admin, mode, config }) {
                           }
                         >
                           ◉
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   ))}
@@ -571,6 +576,7 @@ export function CustomTable({ onError, admin, mode, config }) {
         />
       </section>
       {panelId && <CustomRowPanel key={panelId}
+        readOnly={readOnly} markEditing={markEditing} editors={editors.get(panelId)}
         theme={{ "--primary": config?.["tema_" + mode], "--accent": config?.["aksen_" + mode] }}
         row={data.rows.find((r) => r.id === panelId) || panelRows.current.find((r) => r.id === panelId)}
         cells={data.cells.filter((c) => c.rowId === panelId)} columns={data.columns}
@@ -582,7 +588,7 @@ export function CustomTable({ onError, admin, mode, config }) {
         position={panelRows.current.findIndex((r) => r.id === panelId)} count={panelRows.current.length}
         navigate={(offset) => { const index = panelRows.current.findIndex((r) => r.id === panelId) + offset;
           if (index >= 0 && index < panelRows.current.length) setPanelId(panelRows.current[index].id); }} />}
-      <details
+      {!readOnly && <details
         className="paper custom-advanced"
       >
         <summary>Tindakan lanjutan</summary>
@@ -620,7 +626,7 @@ export function CustomTable({ onError, admin, mode, config }) {
             Reset salinan
           </button>
         </div>
-      </details>
+      </details>}
       {syncDialog && (
         <Modal
           title="Konfirmasi sinkronisasi ulang"

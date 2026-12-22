@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { RowEditors } from "./custom-presence";
 import { createPortal } from "react-dom";
 import { panelState, reviewKeys, reviewValues, dirtyReview, mergePanelRow, acceptReviewSave, displayCell, sameCell } from "../../shared/custom-panel-state";
 
@@ -10,6 +11,47 @@ export function CustomRowPanel(props) {
     reading = useRef(0), queue = useRef(Promise.resolve()), contextVersion = useRef(0);
   const [saving, setSaving] = useState(0), [checking, setChecking] = useState(false),
     [master, setMaster] = useState(null), [masterError, setMasterError] = useState("");
+  const [preview, setPreview] = useState(null), [syncing, setSyncing] = useState(false),
+    [syncMessage, setSyncMessage] = useState("");
+  const syncPending = useRef(false);
+  async function syncRow(plan) {
+    if (syncPending.current || syncBlocked) return;
+    const url = "/admin/custom/rows/" + state.row.id + "/sync";
+    syncPending.current = true;
+    setSyncing(true);
+    setSyncMessage("");
+    if (plan) {
+      callbacks.current.activity(1);
+      callbacks.current.markEditing();
+    }
+    try {
+      if (!plan) {
+        const result = await callbacks.current.api(url);
+        if (!alive.current) return;
+        if (result.changes.length) setPreview(result);
+        else {
+          setSyncMessage("Nilai baris ini sudah sama dengan master.");
+          await readRow();
+        }
+      } else {
+        const result = await callbacks.current.api(url, { method: "POST", body: { token: plan.token } });
+        if (!alive.current) return;
+        setPreview(null);
+        setSyncMessage(result.updated + " nilai disinkronkan dari master. Gunakan Undo untuk membatalkan.");
+        await readRow();
+      }
+    } catch (e) {
+      if (alive.current) {
+        setPreview(null);
+        setSyncMessage(e.message || "Sinkronisasi gagal. Periksa kembali baris ini.");
+        if ([409, 404].includes(e.status)) await readRow();
+      }
+    } finally {
+      if (plan) callbacks.current.activity(-1);
+      syncPending.current = false;
+      if (alive.current) setSyncing(false);
+    }
+  }
   const ownsDraft = () => !callbacks.current.readCached()?.owner || callbacks.current.readCached().owner === owner.current;
   function change(fn) {
     if (!ownsDraft() && !alive.current) return current.current;
@@ -18,7 +60,10 @@ export function CustomRowPanel(props) {
     if (alive.current) setState(next);
     return next;
   }
-  function reviewChange(key, value) { change((s) => ({ ...s, draft: { ...s.draft, [key]: value }, saved: false })); }
+  function reviewChange(key, value) {
+    props.markEditing();
+    change((s) => ({ ...s, draft: { ...s.draft, [key]: value }, saved: false }));
+  }
   function saveReview(keys = reviewKeys) {
     queue.current = queue.current.then(async () => {
       const before = current.current;
@@ -102,8 +147,8 @@ export function CustomRowPanel(props) {
         cellErrors: { ...s.cellErrors, [column.id]: e.message || "Koneksi terputus" }, saved: false }));
     } finally { change((s) => ({ ...s, cellsSaving: { ...s.cellsSaving, [column.id]: false } })); }
   }
-  const close = () => { document.activeElement?.blur(); void saveReview(); callbacks.current.close(); };
-  const navigate = (offset) => { document.activeElement?.blur(); void saveReview(); callbacks.current.navigate(offset); };
+  const close = () => { if (syncPending.current) return; document.activeElement?.blur(); void saveReview(); callbacks.current.close(); };
+  const navigate = (offset) => { if (syncPending.current) return; document.activeElement?.blur(); void saveReview(); callbacks.current.navigate(offset); };
   useEffect(() => {
     alive.current = true;
     callbacks.current.persist(current.current);
@@ -154,7 +199,9 @@ export function CustomRowPanel(props) {
   const lookup = new Map(state.cells.map((c) => [c.columnId, c.value]));
   const dirty = dirtyReview(state), hasCellDrafts = Object.keys(state.cellDrafts).length > 0;
   const cellSaving = Object.values(state.cellsSaving || {}).some(Boolean);
-  const disabled = !!state.unavailable || props.busy;
+  const syncBlocked = !!state.unavailable || props.busy || checking || saving > 0 || cellSaving ||
+    props.writes > 0 || !!dirty.length || hasCellDrafts || !!state.conflict;
+  const disabled = props.readOnly || !!state.unavailable || props.busy || syncing || !!preview;
   const status = saving || cellSaving ? "Menyimpan…" : state.error || state.conflict || Object.values(state.cellErrors || {}).some(Boolean)
     ? "Gagal" : dirty.length || hasCellDrafts ? "Belum tersimpan" : "Tersimpan";
   const Input = props.CellInput;
@@ -166,7 +213,10 @@ export function CustomRowPanel(props) {
             <p>Tahun buku {state.row.bookYear ?? "—"} · {state.row.masterId ? "Salinan master" : "Baris manual"}</p></div>
           <button type="button" className="secondary" aria-label="Tutup detail baris" onClick={close}>✕</button>
         </header>
-        <div className="custom-panel-content">
+        <div className="custom-panel-content" onChangeCapture={(event) => {
+          if (!event.target.closest(".custom-panel-review")) props.markEditing();
+        }}>
+          <div aria-live="polite"><RowEditors names={props.editors} /></div>
           {state.unavailable && <div className="notice error" role="alert">{state.unavailable === "missing"
             ? "Baris tidak lagi tersedia atau telah dihapus. Draf Anda tetap disimpan; data di bawah tidak dapat diedit."
             : "Baris telah berpindah tahun buku. Periksa pembaruan dan pilih Muat ulang baris sebelum melanjutkan."}
@@ -176,8 +226,8 @@ export function CustomRowPanel(props) {
             <div className="between"><h3 id="custom-review-title">Review</h3><span role="status" aria-live="polite" className={status === "Gagal" ? "review-save-error" : "muted"}>{status}</span></div>
             <div className="button-row">{["undo", "redo"].map((direction) =>
               <button type="button" className="secondary small" key={direction}
-                disabled={props.busy || props.writes > 0 || !!dirty.length || hasCellDrafts || !props.history?.[direction + "Count"]}
-                onClick={async () => { await callbacks.current.travel(direction); if (alive.current) void readRow(); }}>
+                disabled={disabled || props.writes > 0 || !!dirty.length || hasCellDrafts || !props.history?.[direction + "Count"]}
+                onClick={async () => { setSyncMessage(""); await callbacks.current.travel(direction); if (alive.current) void readRow(); }}>
                 {direction === "undo" ? "↶ Undo" : "↷ Redo"}</button>)}</div>
             </div><div className="custom-review-controls">
             <label className="check-label"><input type="checkbox" checked={state.draft.reviewChecked} disabled={disabled}
@@ -200,7 +250,26 @@ export function CustomRowPanel(props) {
             {state.error && !state.conflict && <div className="notice error" role="alert">{state.error}
               {!disabled && <button type="button" className="secondary" onClick={() => void saveReview()}>Coba lagi</button>}</div>}
           </section>
-          <div className="between"><h3>Seluruh field</h3><button type="button" className="secondary small" disabled={checking || saving > 0 || cellSaving} onClick={() => void readRow()}>Periksa pembaruan</button></div>
+          <div className="between"><h3>Seluruh field</h3><div className="button-row">
+            {!props.readOnly && props.canReadMaster && state.row.masterId && !preview &&
+              <button type="button" className="secondary small" disabled={syncBlocked || syncing}
+                onClick={() => syncRow(null)}>Sinkronkan baris ini</button>}
+            <button type="button" className="secondary small" disabled={checking || saving > 0 || cellSaving || syncing || !!preview} onClick={() => void readRow()}>Periksa pembaruan</button>
+          </div></div>
+          {syncing && <p aria-live="polite">{preview ? "Menyinkronkan baris…" : "Memeriksa data master…"}</p>}
+          {syncMessage && <p aria-live="polite">{syncMessage}</p>}
+          {preview && <section className="row-sync-preview" aria-label="Pratinjau sinkronisasi">
+            <strong>Sinkronkan No. Buku {preview.bookNumber} tahun {preview.bookYear} dari {preview.reference}?</strong>
+            <p>Hanya nilai di bawah ini yang akan diganti. Catatan, penanda, warna dan kolom buatan admin tetap tersimpan.</p>
+            <ul>{preview.changes.map((item) => <li key={item.columnId}>
+              <b>{item.label}{item.hidden ? " (tersembunyi)" : ""}</b>
+              <div>Saat ini: {displayCell(item.before)}</div><div>Master: {displayCell(item.after)}</div>
+            </li>)}</ul>
+            <div className="button-row">
+              <button type="button" disabled={syncing} className="secondary small" onClick={() => setPreview(null)}>Batal</button>
+              <button type="button" disabled={syncing || syncBlocked} onClick={() => syncRow(preview)}>Terapkan ke baris ini</button>
+            </div>
+          </section>}
           {masterError && <p className="muted">{masterError}</p>}
           <div className="custom-panel-fields">
           {props.columns.map((column) => {

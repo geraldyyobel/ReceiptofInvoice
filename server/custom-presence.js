@@ -3,6 +3,7 @@ import { z } from "zod";
 const path = "/api/admin/custom/presence/:tabId";
 const tabIdSchema = z.string().regex(/^[a-f0-9]{32}$/);
 const presenceTtlMs = 60_000;
+const editSchema = z.object({ editing: z.string().regex(/^[\w-]{1,100}$/).nullish() });
 
 export function registerCustomPresence(app) {
   // Presence is temporary and belongs to this app process, not the invoice database.
@@ -12,7 +13,9 @@ export function registerCustomPresence(app) {
   app.post(path, (req, res) => {
     const now = Date.now();
     const key = tabKey(req);
+    const { editing } = editSchema.parse(req.body ?? {});
     tabs.set(key, {
+      editing: req.viewOnly ? null : editing, editUntil: now + 15_000,
       mode: req.mode,
       id: req.admin.id,
       name: req.admin.name,
@@ -24,7 +27,10 @@ export function registerCustomPresence(app) {
       if (tab.expiresAt <= now) {
         tabs.delete(key);
       } else if (tab.mode === req.mode && tab.id !== req.admin.id) {
-        peers.set(tab.id, { id: tab.id, name: tab.name });
+        const peer = peers.get(tab.id) || { id: tab.id, name: tab.name, editing: [] };
+        if (tab.editing && tab.editUntil > now && !peer.editing.includes(tab.editing))
+          peer.editing.push(tab.editing);
+        peers.set(tab.id, peer);
       }
     }
     res.set("Cache-Control", "no-store").json({

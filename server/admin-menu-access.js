@@ -10,12 +10,15 @@ const accountKey = (id) => accountPrefix + id;
 const menuIds = workspaceMenus.map(([id]) => id);
 const menuId = z.enum(menuIds);
 const roleRules = z.array(menuId).max(menuIds.length);
-const accountRules = z.partialRecord(menuId, z.boolean());
+const accountRules = z.partialRecord(menuId, z.union([z.boolean(), z.literal("view")]));
 const customRoleId = /^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const customRole = z.object({ label: z.string().min(2).max(50), menus: roleRules });
+const levels = z.object({ menus: roleRules, viewOnly: roleRules.default([]) });
+const customRole = levels.extend({ label: z.string().min(2).max(50) });
 
 function readRole(role, value) {
-  if (role === masterReaderRole) return { label: adminRoles[role], menus: ["data"] };
+  if (role === masterReaderRole && value === undefined) return { label: adminRoles[role], menus: ["data"], viewOnly: ["data"] };
+  if (Object.hasOwn(adminRoles, role) && levels.safeParse(value).success)
+    return { label: adminRoles[role], ...levels.parse(value) };
   if (Object.hasOwn(adminRoles, role)) return {
     label: adminRoles[role],
     menus: value === undefined ? menuIds : (roleRules.safeParse(value).data ?? []),
@@ -28,7 +31,6 @@ const readAccount = (value) => {
 };
 
 export async function resolveAdminAccess(admin) {
-  if (admin.role === masterReaderRole) return { menus: ["data"], roleLabel: adminRoles[admin.role] };
   const role = roleKey(admin.role), account = accountKey(admin.id);
   const rows = await db.setting.findMany({ where: { key: { in: [role, account] } } });
   const values = new Map(rows.map(({ key, value }) => [key, value]));
@@ -37,7 +39,9 @@ export async function resolveAdminAccess(admin) {
   const overrides = readAccount(values.get(account));
   const menus = menuIds.filter((id) => overrides[id] ?? definition.menus.includes(id));
   if (admin.role === "superadmin") menus.push("settings");
-  return { menus, roleLabel: definition.label };
+  const viewOnly = menus.filter((id) => id === "dashboard" || overrides[id] === "view" ||
+    (overrides[id] === undefined && definition.viewOnly?.includes(id)));
+  return { menus, viewOnly, roleLabel: definition.label };
 }
 
 export async function validateAdminRole(role) {
@@ -75,12 +79,22 @@ export async function enforceAdminMenu(req, res, next) {
     if (req.admin.role !== "superadmin") throw fail("Khusus Super Admin", 403);
     if (menu === "settings") return next();
   }
-  req.adminMenus = (await resolveAdminAccess(req.admin)).menus;
+  const access = await resolveAdminAccess(req.admin);
+  req.adminMenus = access.menus;
   if (!req.adminMenus.includes(menu))
     throw fail("Anda tidak memiliki akses ke menu ini.", 403, { menuAccess: menu });
-  if (req.admin.role === masterReaderRole &&
-    (!["GET", "HEAD"].includes(req.method) || !/^\/submissions(?:\/[^/]+)?\/?$/i.test(req.path)))
-    throw fail("Role User hanya dapat melihat daftar dan detail Data Form Master.", 403);
+  req.viewOnly = access.viewOnly?.includes(menu);
+  if (req.viewOnly) {
+    const read = ["GET", "HEAD"].includes(req.method);
+    const presence = ["POST", "DELETE"].includes(req.method) && /^\/custom\/presence\/[a-f0-9]{32}$/i.test(req.path);
+    const preview = req.method === "POST" && /^\/template\/preview\/html$/i.test(req.path);
+    const markRead = req.method === "POST" && /^\/notifications\/(read-all|[^/]+\/read)$/i.test(req.path);
+    const restricted = (menu === "data" && !/^\/submissions(?:\/[^/]+)?\/?$/i.test(req.path)) ||
+      resource === "backups" || /^\/custom\/(backups|export|rows\/[^/]+\/sync)(\/|$)/i.test(req.path) ||
+      /^\/notifications\/recipients/i.test(req.path) || /^\/logs\/[^/]+\/export/i.test(req.path) || req.query.export !== undefined;
+    if (restricted || !(read || presence || preview || markRead))
+      throw fail("Akses menu ini hanya untuk melihat data.", 403);
+  }
   next();
 }
 
@@ -98,6 +112,7 @@ export function registerMenuAccessSettings(app, superadmin) {
     }
     res.json({
       roles: Object.fromEntries([...definitions].map(([role, definition]) => [role, definition.menus])),
+      viewOnly: Object.fromEntries([...definitions].map(([role, definition]) => [role, definition.viewOnly || []])),
       roleLabels: Object.fromEntries([...definitions].map(([role, definition]) => [role, definition.label])),
       accounts: Object.fromEntries(rows.filter(({ key }) => key.startsWith(accountPrefix))
         .map(({ key, value }) => [key.slice(accountPrefix.length), readAccount(value)])),
@@ -131,16 +146,16 @@ export function registerMenuAccessSettings(app, superadmin) {
 
   app.put(base + "/roles/:role", superadmin, async (req, res) => {
     const role = req.params.role;
-    if (role === masterReaderRole) throw fail("Izin role User tetap pada Data Form Master.", 422);
     await validateAdminRole(role);
-    const { menus } = z.strictObject({ menus: roleRules }).parse(req.body);
+    const { menus, viewOnly } = levels.strict().parse(req.body);
     const rules = menuIds.filter((id) => menus.includes(id));
+    const views = rules.filter((id) => id === "dashboard" || viewOnly.includes(id));
     if (customRoleId.test(role)) {
       const key = roleKey(role);
       const previous = await db.setting.findUniqueOrThrow({ where: { key } });
-      await save(req, key, { role }, { ...previous.value, menus: rules });
-    } else await save(req, roleKey(role), { role }, rules);
-    res.json({ rules });
+      await save(req, key, { role }, { ...previous.value, menus: rules, viewOnly: views });
+    } else await save(req, roleKey(role), { role }, { menus: rules, viewOnly: views });
+    res.json({ rules, viewOnly: views });
   });
 
   app.put(base + "/accounts/:id", superadmin, async (req, res) => {
@@ -148,7 +163,6 @@ export function registerMenuAccessSettings(app, superadmin) {
     const id = req.params.id;
     const account = await db.admin.findUnique({ where: { id }, select: { role: true } });
     if (!account) throw fail("Akun admin tidak ditemukan", 404);
-    if (account.role === masterReaderRole) throw fail("Izin akun User tetap pada Data Form Master.", 422);
     await save(req, accountKey(id), { adminId: id }, overrides);
     res.json({ rules: overrides });
   });

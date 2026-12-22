@@ -49,8 +49,8 @@ test("review pada 10.000 baris per mode tetap dipaginasi dan progres tidak mengi
       const one = await measured({ review: "problem", sort: columns[1].id, dir: "desc" });
       const two = await measured({ review: "problem", sort: columns[1].id, dir: "desc", page: 2 });
       assert.equal(one.total, 2000); assert.equal(two.total, 2000);
-      assert.equal(one.rows[0].bookNumber, 9996);
-      assert.equal(two.rows[0].bookNumber, 9746);
+      assert.deepEqual([...one.rows, ...two.rows].map((row) => row.bookNumber),
+        Array.from({ length: 100 }, (_, i) => 9996 - i * 5));
       assert.ok(!one.rows.some((a) => two.rows.some((b) => a.id === b.id)));
       assert.equal((await measured({ review: "flagged", q: "REVIEW-VOLUME-000" })).total, 40);
       assert.equal((await measured({ review: "noted", q: "REVIEW-VOLUME-09990" })).total, 1);

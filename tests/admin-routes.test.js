@@ -155,7 +155,7 @@ test("URL admin: tautan langsung, history, tab, filter dan otorisasi", async (t)
         await page.goto(origin + "/admin/settings?tab=akses-menu");
         await page.getByRole("button", { name: "Simpan akses menu" }).waitFor();
         for (const menu of ["Notifikasi", "Data Form", "Tabel Kustom", "Form Builder", "Template Dokumen", "Logs & Backup"])
-          await page.getByRole("checkbox", { name: menu, exact: true }).uncheck();
+          await page.getByRole("combobox", { name: menu, exact: true }).selectOption("deny");
         await page.getByRole("button", { name: "Simpan akses menu" }).click();
         await page.getByText("Aturan akses menu disimpan.", { exact: true }).waitFor();
         for (const mode of ["internal", "eksternal"]) {
@@ -190,6 +190,36 @@ test("URL admin: tautan langsung, history, tab, filter dan otorisasi", async (t)
         assert.equal((await read("terms")).status(), 403);
         const me = await (await basic.request.get(origin + "/api/auth/me")).json();
         assert.deepEqual(me.admin.menus, ["dashboard", "data"]);
+        const viewMenus = ["custom", "form", "terms", "notifications", "template", "logs", "data"];
+        assert.equal((await context.request.put(base + "/roles/admin", {
+          headers: superHeaders, data: { menus: viewMenus, viewOnly: viewMenus },
+        })).status(), 200);
+        await changeAccount({});
+        for (const mode of ["internal", "eksternal"]) {
+          const headers = { ...ordinaryHeaders, "X-ROI-Mode": mode };
+          for (const path of ["custom", "form", "terms", "template", "submissions", "logs/email"])
+            assert.equal((await read(path, mode)).status(), 200, path);
+          for (const path of ["custom/export/csv", "submissions/export/csv", "logs/email?export=xlsx"])
+            assert.equal((await read(path, mode)).status(), 403, path);
+          for (const path of ["custom/rows", "custom/reset", "notifications", "terms/version", "submissions/example/email"])
+            assert.equal((await basic.request.post(origin + "/api/admin/" + path, { headers, data: {} })).status(), 403, path);
+          for (const path of ["form", "template", "terms/draft", "custom/cell"])
+            assert.equal((await basic.request.put(origin + "/api/admin/" + path, { headers, data: {} })).status(), 403, path);
+        }
+        await restricted.goto(origin + "/admin/internal/tabel-kustom");
+        await restricted.getByLabel("Tahun buku tabel kustom").waitFor();
+        assert.equal(await restricted.getByText("＋ Baris").count(), 0);
+        await changeAccount({ custom: true, data: false });
+        assert.equal((await read("submissions")).status(), 403);
+        const created = await basic.request.post(origin + "/api/admin/custom/rows", {
+          headers: { ...ordinaryHeaders, "X-ROI-Mode": "internal" }, data: { year: 2095 },
+        });
+        assert.equal(created.status(), 200);
+        await db.customRow.delete({ where: { id: (await created.json()).id } });
+        await changeAccount({ custom: "view" });
+        assert.equal((await basic.request.post(origin + "/api/admin/custom/rows", {
+          headers: { ...ordinaryHeaders, "X-ROI-Mode": "internal" }, data: { year: 2095 },
+        })).status(), 403);
 
         assert.equal((await changeRole("superadmin", [])).status(), 200);
         assert.equal((await context.request.get(base)).status(), 200);
@@ -211,7 +241,7 @@ test("URL admin: tautan langsung, history, tab, filter dan otorisasi", async (t)
       await page.getByRole("button", { name: "Buat role" }).click();
       await page.getByRole("dialog", { name: "Tambah role" }).waitFor({ state: "hidden" });
       assert.equal(await page.getByLabel("Role yang diatur").inputValue(), "custom-operator-penagihan");
-      await page.getByRole("checkbox", { name: "Data Form", exact: true }).check();
+      await page.getByRole("combobox", { name: "Data Form", exact: true }).selectOption("view");
       await page.getByRole("button", { name: "Simpan akses menu" }).click();
       await page.getByText("Aturan akses menu disimpan.", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Akun admin", exact: true }).click();
@@ -219,7 +249,18 @@ test("URL admin: tautan langsung, history, tab, filter dan otorisasi", async (t)
       const dialog = page.getByRole("dialog", { name: "Tambah akun admin" });
       await dialog.getByLabel("Nama", { exact: true }).fill("Operator Penagihan Uji");
       await dialog.getByLabel("Email", { exact: true }).fill("routes-custom-role@bcupt.id");
+      await dialog.getByLabel("Password", { exact: true }).fill("pendek");
+      await dialog.getByRole("button", { name: "Simpan akun" }).click();
+      await dialog.getByRole("alert").filter({ hasText: /Password minimal/ }).waitFor();
+      assert.equal(await dialog.getByLabel("Nama", { exact: true }).inputValue(), "Operator Penagihan Uji");
+      assert.equal(await db.admin.count({ where: { email: "routes-custom-role@bcupt.id" } }), 0);
       await dialog.getByLabel("Password", { exact: true }).fill("RoleBaru!2026");
+      const endpoint = "**/api/admin/admins";
+      await page.route(endpoint, (route) => route.fulfill({ status: 409, contentType: "application/json",
+        body: JSON.stringify({ error: "Email sudah terdaftar." }) }));
+      await dialog.getByRole("button", { name: "Simpan akun" }).click();
+      await dialog.getByRole("alert").filter({ hasText: "Email sudah terdaftar." }).waitFor();
+      await page.unroute(endpoint);
       await dialog.getByRole("combobox").selectOption("custom-operator-penagihan");
       await dialog.getByRole("button", { name: "Simpan akun" }).click();
       await dialog.waitFor({ state: "hidden" });
@@ -233,6 +274,7 @@ test("URL admin: tautan langsung, history, tab, filter dan otorisasi", async (t)
         assert.equal(login.status(), 200);
         const { admin } = await login.json();
         assert.deepEqual(admin.menus, ["data"]);
+        assert.deepEqual(admin.viewOnly, ["data"]);
         assert.equal(admin.roleLabel, "Operator Penagihan");
       } finally { await operator.close(); }
     });

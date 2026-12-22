@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { masterReaderRole, workspaceMenus } from "../../shared/admin-routing";
+import { workspaceMenus } from "../../shared/admin-routing";
 import { api } from "./api";
 import { Busy, Modal, Notice } from "./ui";
 
@@ -18,17 +18,18 @@ export function MenuAccessSettings({ accounts, policy, setPolicy, refreshAccess 
   async function save(rules) {
     const result = await api(accessPath + "/" + scope + "/" + encodeURIComponent(targetId), {
       method: "PUT",
-      body: byRole ? { menus: rules } : { overrides: rules },
+      body: byRole ? { menus: Object.keys(rules).filter(id => rules[id]), viewOnly: Object.keys(rules).filter(id => rules[id] === "view") } : { overrides: rules },
     });
     setPolicy((previous) => ({
       ...previous,
+      viewOnly: byRole ? { ...previous.viewOnly, [targetId]: result.viewOnly } : previous.viewOnly,
       [scope]: { ...previous[scope], [targetId]: result.rules },
     }));
     await refreshAccess();
   }
 
   if (!policy) return <Busy />;
-  const locked = targetRole === masterReaderRole;
+
   return (
     <div className="menu-access">
       <p>Atur menu yang dapat dibuka di ruang kerja Internal dan Eksternal.</p>
@@ -59,8 +60,8 @@ export function MenuAccessSettings({ accounts, policy, setPolicy, refreshAccess 
       )}
       {targetId && (
         <MenuRules key={scope + ":" + targetId + ":" + targetRole} byRole={byRole}
-          roleLabel={policy.roleLabels[targetRole] || targetRole} locked={locked}
-          defaults={policy.roles[targetRole] || []} overrides={locked ? {} : policy.accounts[targetId] || {}}
+          roleLabel={policy.roleLabels[targetRole] || targetRole} views={policy.viewOnly?.[targetRole] || []}
+          defaults={policy.roles[targetRole] || []} overrides={policy.accounts[targetId] || {}}
           onSave={save} />
       )}
       {adding && <CreateRole onClose={() => setAdding(false)} onCreate={({ id, label, menus }) => {
@@ -104,30 +105,27 @@ function CreateRole({ onClose, onCreate }) {
   );
 }
 
-function MenuRules({ byRole, roleLabel, locked, defaults, overrides, onSave }) {
-  const [rules, setRules] = useState(() => byRole ? defaults : overrides);
+function MenuRules({ byRole, roleLabel, views, defaults, overrides, onSave }) {
+  const inherited = (id) => defaults.includes(id) ? (views.includes(id) || id === "dashboard" ? "view" : true) : false;
+  const [rules, setRules] = useState(() => byRole ? Object.fromEntries(workspaceMenus.map(([id]) => [id, inherited(id)])) : overrides);
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
 
   function update(id, value) {
     setSuccess(false);
-    if (byRole) {
-      setRules((previous) => value ? [...previous, id] : previous.filter((menu) => menu !== id));
-    } else {
-      setRules((previous) => {
-        const next = { ...previous };
-        if (value === "inherit") delete next[id];
-        else next[id] = value === "allow";
-        return next;
-      });
-    }
+    setRules((previous) => {
+      const next = { ...previous };
+      if (value === "inherit") delete next[id];
+      else next[id] = value === "view" ? "view" : value === "allow";
+      return next;
+    });
   }
 
   return (
     <form onSubmit={async (event) => {
       event.preventDefault();
-      if (locked) return;
+
       setBusy(true);
       setSuccess(false);
       setError("");
@@ -140,34 +138,32 @@ function MenuRules({ byRole, roleLabel, locked, defaults, overrides, onSave }) {
         setBusy(false);
       }
     }}>
-      {locked ? (
-        <p className="muted">Role User hanya dapat melihat daftar dan detail Data Form Master. Ubah role akun untuk memberikan akses lain.</p>
-      ) : byRole ? (
+      {byRole ? (
         <p className="muted">Pilihan ini menjadi bawaan bagi semua akun dengan role {roleLabel}.</p>
       ) : (
         <p className="muted">Role akun: {roleLabel}. Pilih “Ikuti role” untuk memakai izin bawaan. Pilihan lain berlaku khusus untuk akun ini.</p>
       )}
-      <fieldset disabled={busy || locked} className="menu-access-rules">
-        <legend>Izin buka menu</legend>
-        {workspaceMenus.map(([id, , label]) => byRole ? (
-          <label key={id} className="check-label">
-            <input type="checkbox" checked={rules.includes(id)} onChange={(e) => update(id, e.target.checked)} />
-            {label}
-          </label>
-        ) : (
-          <label key={id} className="menu-access-override">
+      <p className="muted">Lihat mengizinkan pencarian dan pemeriksaan data. Edit mengaktifkan tindakan menu sesuai kewenangan akun, termasuk ekspor. Data Form master tetap hanya bisa dibaca.</p>
+      {byRole && roleLabel === "User" && <Notice type="warning">Izin ini juga berlaku bagi akun baru yang masuk lewat OTP.</Notice>}
+      <fieldset disabled={busy} className="menu-access-rules">
+        <legend>Izin per menu</legend>
+        {workspaceMenus.map(([id, , label]) => {
+          const level = rules[id];
+          const fallback = inherited(id);
+          return <label key={id} className="menu-access-override">
             <span>{label}</span>
-            <select aria-label={label} value={rules[id] === undefined ? "inherit" : rules[id] ? "allow" : "deny"}
+            <select aria-label={label} value={level === undefined ? "inherit" : level === "view" || (id === "dashboard" && level) ? "view" : level ? "allow" : "deny"}
               onChange={(e) => update(id, e.target.value)}>
-              <option value="inherit">Ikuti role ({defaults.includes(id) ? "diizinkan" : "diblokir"})</option>
-              <option value="allow">Izinkan</option>
+              {!byRole && <option value="inherit">Ikuti role ({fallback === "view" ? "Lihat" : fallback ? "Edit" : "Blokir"})</option>}
               <option value="deny">Blokir</option>
+              <option value="view">Lihat</option>
+              {id !== "dashboard" && <option value="allow">Edit</option>}
             </select>
-          </label>
-        ))}
+          </label>;
+        })}
         <p className="menu-access-fixed"><strong>Settings</strong> <span>Khusus Super Admin</span></p>
       </fieldset>
-      {!locked && <button disabled={busy}>{busy ? "Menyimpan…" : "Simpan akses menu"}</button>}
+      <button disabled={busy}>{busy ? "Menyimpan…" : "Simpan akses menu"}</button>
       <Notice type="success">{success && "Aturan akses menu disimpan."}</Notice>
       <Notice type="error">{error}</Notice>
     </form>

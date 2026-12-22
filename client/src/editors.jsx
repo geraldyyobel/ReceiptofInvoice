@@ -6,7 +6,7 @@ import { adminRoles } from "../../shared/admin-routing";
 import termsContentStyle from "./terms-content.css?raw";
 import { api, download, date, modeClient } from "./api";
 import { Busy, Notice, Modal, Color, Pager } from "./ui";
-export function TermsEditor({ onError, config, mode }) {
+export function TermsEditor({ onError, config, mode, readOnly }) {
   const { api, download } = modeClient();
   const [data, setData] = useState(null),
     [html, setHtml] = useState(""),
@@ -121,6 +121,7 @@ export function TermsEditor({ onError, config, mode }) {
     }
   }
   if (!data) return <Busy />;
+  if (readOnly) return <article className="paper rich terms-preview" dangerouslySetInnerHTML={{ __html: data.term.draft }} />;
   return (
     <>
       <p className="muted">
@@ -417,7 +418,7 @@ function EmailPlaceholders({ subject, body, onError }) {
     </div>}
   </fieldset>;
 }
-export function TemplateEditor({ onError }) {
+export function TemplateEditor({ onError, readOnly }) {
   const { api, download } = modeClient();
   const [data, setData] = useState(null),
     [html, setHtml] = useState(""),
@@ -484,7 +485,7 @@ export function TemplateEditor({ onError }) {
           ))}
         </select>
         <div className="spacer" />
-        {["html", "pdf"].map((ext) => (
+        {!readOnly && ["html", "pdf"].map((ext) => (
           <button
             key={ext}
             className="secondary"
@@ -498,7 +499,7 @@ export function TemplateEditor({ onError }) {
             ↓ Contoh {ext.toUpperCase()}
           </button>
         ))}
-        <button
+        {!readOnly && <button
           disabled={busy}
           onClick={async () => {
             setBusy(true);
@@ -519,7 +520,7 @@ export function TemplateEditor({ onError }) {
           }}
         >
           Simpan template
-        </button>
+        </button>}
       </div>
       <div className="template-grid">
         <section>
@@ -527,6 +528,7 @@ export function TemplateEditor({ onError }) {
             Kode HTML
             <textarea
               className="code-editor"
+              readOnly={readOnly}
               spellCheck="false"
               value={html}
               onChange={(e) => setHtml(e.target.value)}
@@ -536,6 +538,7 @@ export function TemplateEditor({ onError }) {
             <summary>Data contoh (JSON)</summary>
             <textarea
               className="code-editor small-editor"
+              readOnly={readOnly}
               value={sample}
               onChange={(e) => setSample(e.target.value)}
             />
@@ -651,7 +654,9 @@ export function Settings({ onError, refreshConfig, refreshAccess, admin }) {
     [busy, setBusy] = useState(false),
     [testEmail, setTestEmail] = useState(""),
     [account, setAccount] = useState(null),
-    [accountBusy, setAccountBusy] = useState(false);
+    [accountBusy, setAccountBusy] = useState(false),
+    [accountError, setAccountError] = useState("");
+  useEffect(() => { setAccountError(""); }, [account?.id, !!account]);
   function load() {
     return Promise.all([
       api("/admin/settings").then((d) => setS({ ...d, smtp_password: "" })),
@@ -936,6 +941,7 @@ export function Settings({ onError, refreshConfig, refreshAccess, admin }) {
             onSubmit={async (e) => {
               e.preventDefault();
               if (accountBusy) return;
+              setAccountError("");
               setAccountBusy(true);
               try {
                 await api(
@@ -948,7 +954,7 @@ export function Settings({ onError, refreshConfig, refreshAccess, admin }) {
                   "Akun admin disimpan. Session akun yang diubah diakhiri.",
                 );
               } catch (e) {
-                onError(e);
+                setAccountError(e.message || "Akun belum tersimpan. Silakan coba lagi.");
               } finally {
                 setAccountBusy(false);
               }
@@ -978,6 +984,7 @@ export function Settings({ onError, refreshConfig, refreshAccess, admin }) {
               </label>
             ))}
             <small>
+              Password minimal {s.password_min} karakter dengan huruf besar, huruf kecil, dan angka.{" "}
               Password akun maksimal 72 byte UTF-8; karakter beraksen dan emoji
               dapat memakai lebih dari satu byte.
             </small>
@@ -1002,6 +1009,7 @@ export function Settings({ onError, refreshConfig, refreshAccess, admin }) {
               />
               Aktif
             </label>
+            {accountError && <div className="notice error" role="alert">{accountError}</div>}
             <div className="button-row">
               <button disabled={accountBusy}>Simpan akun</button>
               {account.id && <button type="button" className="danger"
@@ -1011,12 +1019,13 @@ export function Settings({ onError, refreshConfig, refreshAccess, admin }) {
                   const stored = accounts.find((a) => a.id === account.id);
                   if (!stored || !window.confirm(`Hapus akun ${stored.email}? Sesi login dan akses akun ini akan dihapus.`)) return;
                   setAccountBusy(true);
+                  setAccountError("");
                   try {
                     await api("/admin/admins/" + stored.id, { method: "DELETE", body: { confirmEmail: stored.email } });
                     setAccount(null);
                     await load();
                     setMessage("Akun admin berhasil dihapus.");
-                  } catch (e) { onError(e); }
+                  } catch (e) { setAccountError(e.message || "Akun belum dapat dihapus. Silakan coba lagi."); }
                   finally { setAccountBusy(false); }
                 }}>Hapus akun</button>}
             </div>

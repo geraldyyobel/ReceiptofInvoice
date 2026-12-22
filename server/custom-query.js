@@ -46,16 +46,30 @@ export async function customPlan(client, mode, options) {
     const pattern = "%" + options.q.toLowerCase().replace(/[!%_]/g, "!$&") + "%";
     // Collect matching row IDs once; a correlated cell scan can become quadratic
     // after a bulk import when the database statistics are still stale.
-    clauses.push(Prisma.sql`${col("r", "id")} IN (SELECT DISTINCT ${col("c", "rowId")} FROM ${id("custom_cells")} AS ${id("c")}
+    const matches = Prisma.sql`SELECT DISTINCT ${col("c", "rowId")} FROM ${id("custom_cells")} AS ${id("c")}
       WHERE ${col("c", "mode")} = ${mode}
-      AND LOWER(COALESCE(${text("c")}, '')) LIKE ${pattern} ESCAPE '!')`);
+      AND LOWER(COALESCE(${text("c")}, '')) LIKE ${pattern} ESCAPE '!'`;
+    // DISTINCT alone still lets PostgreSQL repeat the JSON scan in a nested loop.
+    const ids = provider === "postgresql"
+      ? Prisma.sql`WITH hits AS MATERIALIZED (${matches}) SELECT "rowId" FROM hits`
+      : matches;
+    clauses.push(Prisma.sql`${col("r", "id")} IN (${ids})`);
   }
   const where = Prisma.join(clauses, " AND ");
   let join = Prisma.empty, sort = Prisma.empty;
   if (sortColumn) {
-    join = Prisma.sql`LEFT JOIN ${id("custom_cells")} AS ${id("sc")}
-      ON ${col("sc", "rowId")} = ${col("r", "id")} AND ${col("sc", "columnId")} = ${sortColumn.id}
-      AND ${col("sc", "mode")} = ${mode}`;
+    // With stale statistics PostgreSQL can rescan the whole column per row.
+    // Keep the lookup correlated on the unique (rowId, columnId) pair.
+    join = provider === "postgresql"
+      ? Prisma.sql`LEFT JOIN LATERAL (
+          SELECT c."value" FROM "custom_cells" AS c
+          WHERE c."rowId" = r."id" AND c."columnId" = ${sortColumn.id}
+            AND c."mode" = ${mode}
+          LIMIT 1
+        ) AS sc ON TRUE`
+      : Prisma.sql`LEFT JOIN ${id("custom_cells")} AS ${id("sc")}
+          ON ${col("sc", "rowId")} = ${col("r", "id")} AND ${col("sc", "columnId")} = ${sortColumn.id}
+          AND ${col("sc", "mode")} = ${mode}`;
     let value = Prisma.sql`LOWER(COALESCE(${text("sc")}, ''))`;
     if (sortColumn.type === "number") {
       const t = text("sc");

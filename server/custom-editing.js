@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { validDate } from "../shared/date-limits.js";
 import { db, fail, settings, inTimezone } from "./core.js";
@@ -13,7 +14,57 @@ const color = z
   .string()
   .regex(/^#[a-fA-F\d]{6}$/)
   .nullable();
+async function rowSyncPlan(tx, req) {
+  if (!req.adminMenus.includes("data")) throw fail("Sinkronisasi memerlukan akses Data Form.", 403);
+  const mode = req.mode;
+  const row = await tx.customRow.findFirst({ where: { mode, id: req.params.id } });
+  if (!row) throw fail("Baris tidak ditemukan.", 404);
+  if (!row.masterId) throw fail("Baris manual tidak memiliki data master.", 422);
+  const master = await tx.submission.findFirst({
+    where: { mode, id: row.masterId },
+    select: { reference: true, values: true, formVersionId: true },
+  });
+  if (!master) throw fail("Data master tidak ditemukan.", 404);
+  const [columns, cells, form] = await Promise.all([
+    tx.customColumn.findMany({ where: { mode }, orderBy: { id: "asc" } }),
+    tx.customCell.findMany({ where: { mode, rowId: row.id } }),
+    tx.formVersion.findUnique({ where: { id: master.formVersionId }, select: { fields: true } }),
+  ]);
+  const byColumn = new Map(cells.map((c) => [c.columnId, c]));
+  const values = { ...master.values, nomor_referensi: master.reference };
+  const fields = new Set(form?.fields.map((f) => f.code));
+  const changes = [];
+  for (const col of columns) {
+    if (/^custom_[a-f0-9]{12}$/.test(col.code)) continue;
+    if (!Object.hasOwn(values, col.code) && !fields.has(col.code)) continue;
+    const cell = byColumn.get(col.id);
+    const before = cell?.value ?? "";
+    const after = Object.hasOwn(values, col.code) ? values[col.code] ?? "" : "";
+    if (!isDeepStrictEqual(before, after))
+      changes.push({ columnId: col.id, cellId: cell?.id, label: col.label, hidden: col.hidden, before, after });
+  }
+  const token = crypto.createHash("sha256").update(JSON.stringify([mode, row.id, row.masterId,
+    row.bookYear, row.bookNumber, master.reference, changes])).digest("hex");
+  return { changes, token, reference: master.reference, bookNumber: row.bookNumber, bookYear: row.bookYear };
+}
+
 export function registerCustomEditingRoutes(app) {
+  const syncPath = "/api/admin/custom/rows/:id/sync";
+  app.get(syncPath, async (req, res) => {
+    res.set("Cache-Control", "no-store").json(await db.$transaction((tx) => rowSyncPlan(tx, req)));
+  });
+  app.post(syncPath, async (req, res) => {
+    const { token } = z.object({ token: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(req.body);
+    res.json(await mutateCustom(req, "Sinkronkan satu baris dari master", "custom.row.sync", async (w) => {
+      const plan = await rowSyncPlan(w.tx, req);
+      if (plan.token !== token) throw fail("Data berubah. Periksa kembali pratinjau sebelum menyinkronkan.", 409);
+      for (const { cellId, columnId, after } of plan.changes) {
+        if (cellId) await w.patch("customCell", cellId, { value: after });
+        else await w.add("customCell", { rowId: req.params.id, columnId, value: after });
+      }
+      return { updated: plan.changes.length };
+    }));
+  });
   app.get("/api/admin/custom/rows/:id", async (req, res) => {
     const result = await db.$transaction(async (tx) => {
       const row = await tx.customRow.findFirst({ where: { id: req.params.id, mode: req.mode } });

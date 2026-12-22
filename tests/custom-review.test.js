@@ -125,15 +125,15 @@ test("review tabel kustom: validasi, konflik, query, riwayat, ekspor dan backup"
       assert.equal((await fetchRow(rows[0])).reviewChecked, false);
       await travel("redo");
     });
-    await t.test("permintaan review lama ditolak setelah baris pindah tahun buku", async () => {
+    await t.test("edit tanggal invoice mempertahankan tahun penerimaan dan menolak review dari tahun berbeda", async () => {
       const date = (await post("/api/admin/custom/columns", { label: "Tanggal review", type: "date" }).expect(200)).body;
-      // invoice_date drives the existing custom-only year transition.
       const invoiceDate = await db.customColumn.findFirst({ where: { mode: "internal", code: "invoice_date" } })
         || await db.customColumn.update({ where: { id: date.id }, data: { code: "invoice_date" } });
       await admin.put("/api/admin/custom/cell").set("X-CSRF-Token", csrf).send({ rowId: rows[3].id, columnId: invoiceDate.id, value: "2097-01-01" }).expect(200);
-      const delayed = (await patch(rows[3].id, { reviewNote: "Draf dari tahun lama", expectedBookYear: 2096,
+      assert.equal((await fetchRow(rows[3])).bookYear, 2096);
+      const delayed = (await patch(rows[3].id, { reviewNote: "Draf dari tahun berbeda", expectedBookYear: 2097,
         expectedReview: { reviewNote: null } }).expect(409)).body;
-      assert.equal(delayed.details.code, "CUSTOM_ROW_MOVED"); assert.equal(delayed.details.bookYear, 2097);
+      assert.equal(delayed.details.code, "CUSTOM_ROW_MOVED"); assert.equal(delayed.details.bookYear, 2096);
       assert.equal((await fetchRow(rows[3])).reviewNote, null);
       await travel("undo"); assert.equal((await fetchRow(rows[3])).bookYear, 2096);
     });

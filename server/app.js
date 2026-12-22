@@ -1,6 +1,6 @@
 import { registerNotifications } from "./notifications.js";
 import { hasAccountPassword } from "./password-state.js";
-import { adminModes, globalAdminApi, masterReaderRole } from "../shared/admin-routing.js";
+import { adminModes, globalAdminApi } from "../shared/admin-routing.js";
 import { validateEmailTemplate } from "../shared/email-placeholders.js";
 import { previewEmail } from "./email-template.js";
 import { dashboard, followupSelection } from "./dashboard.js";
@@ -751,7 +751,7 @@ app.get("/api/admin/submissions/:id", async (req, res) => {
   const sub = await authorizedSubmission(req);
   const { tokenHash, ...data } = sub;
   const form = await db.formVersion.findUnique({ where: { id: sub.formVersionId } });
-  if (req.admin.role === masterReaderRole && form) {
+  if (req.viewOnly && form) {
     data.values = { ...data.values };
     for (const field of form.fields)
       if (field.type === "file" && data.values[field.code]) data.values[field.code] = "File terunggah";

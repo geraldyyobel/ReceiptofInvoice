@@ -14,13 +14,13 @@ const types = [
   ["email", "Email"],
   ["file", "Upload file"],
 ];
-export function FormBuilder({ onError, config }) {
+export function FormBuilder({ onError, config, readOnly }) {
   const { api, download } = modeClient();
   const [data, setData] = useState(null),
     [fields, setFields] = useState([]),
     [sections, setSections] = useState([]),
     [selected, setSelected] = useState(0),
-    [tab, setTab] = useState("edit"),
+    [tab, setTab] = useState(readOnly ? "preview" : "edit"),
     [answers, setAnswers] = useState({}),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
@@ -108,7 +108,7 @@ export function FormBuilder({ onError, config }) {
       <div className="builder-toolbar">
         <div className="tabs">
           {[
-            ["edit", "Susun form"],
+            ...(!readOnly ? [["edit", "Susun form"]] : []),
             ["preview", "Pratinjau langsung"],
             ["flow", "Peta alur"],
           ].map(([id, label]) => (
@@ -121,15 +121,15 @@ export function FormBuilder({ onError, config }) {
             </button>
           ))}
         </div>
-        <button disabled={busy} onClick={save}>
+        {!readOnly && <button disabled={busy} onClick={save}>
           {busy
             ? "Menyimpan…"
             : dirty
               ? "Simpan versi baru ●"
               : "Simpan versi baru"}
-        </button>
+        </button>}
       </div>
-      <div className="filterbar">
+      {!readOnly && <div className="filterbar">
         <input
           aria-label="Catatan versi"
           placeholder="Catatan perubahan versi"
@@ -164,7 +164,7 @@ export function FormBuilder({ onError, config }) {
             </option>
           ))}
         </select>
-      </div>
+      </div>}
       {tab === "edit" && (
         <div className="builder-grid">
           <aside className="paper field-list">

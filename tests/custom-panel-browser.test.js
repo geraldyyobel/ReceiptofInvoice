@@ -72,7 +72,11 @@ test("panel detail kustom: desktop/mobile, draf, konflik, navigasi, izin dan res
     }
     columns = await db.customColumn.findMany({ where: { mode: "internal" } });
     const vendor = columns.find((c) => c.code === "received_from");
-    await db.customCell.updateMany({ where: { rowId: first.id, columnId: vendor.id }, data: { value: "Vendor kustom awal" } });
+    await db.customCell.upsert({
+      where: { rowId_columnId: { rowId: first.id, columnId: vendor.id } },
+      create: { mode: "internal", rowId: first.id, columnId: vendor.id, value: "Vendor kustom awal" },
+      update: { value: "Vendor kustom awal" },
+    });
     await db.customRow.createMany({ data: Array.from({ length: 50 }, (_, i) => ({ id: "panel-row-" + i, mode: "internal", bookYear: 2091, bookNumber: i + 3 })) });
     await db.counter.upsert({ where: { key: "book:internal:2091" }, create: { key: "book:internal:2091", value: 52 }, update: { value: 52 } });
     await t.test("endpoint detail hanya membaca satu baris dan menjaga mode/izin", async () => {
@@ -102,32 +106,91 @@ test("panel detail kustom: desktop/mobile, draf, konflik, navigasi, izin dan res
         const peer = await other.newPage(), secondTab = await other.newPage();
         await viewer.clock.install();
         await viewer.goto(tableUrl("internal"));
-        await presence(viewer).getByText("Tidak ada admin lain di tabel ini", { exact: true }).waitFor();
+        await presence(viewer).getByText("0 online", { exact: true }).waitFor();
         await peer.goto(tableUrl("eksternal"));
-        await presence(peer).getByText("Tidak ada admin lain di tabel ini", { exact: true }).waitFor();
+        await presence(peer).getByText("0 online", { exact: true }).waitFor();
         await peer.goto(tableUrl("internal"));
-        await presence(peer).getByText("1 admin lain di tabel ini:", { exact: true }).waitFor();
+        await presence(peer).getByText("1 online", { exact: true }).waitFor();
         await secondTab.goto(tableUrl("internal"));
-        await presence(secondTab).getByText("1 admin lain di tabel ini:", { exact: true }).waitFor();
+        await presence(secondTab).getByText("1 online", { exact: true }).waitFor();
         await viewer.clock.runFor(15_000);
         await presence(viewer).getByText(colleague.name, { exact: true }).waitFor();
         assert.equal(await presence(viewer).getByText(colleague.name, { exact: true }).count(), 1);
+        for (const page of [viewer, peer, secondTab])
+          await page.getByLabel("Tahun buku tabel kustom").selectOption("2091");
+        const rowOne = (page) => page.locator('.custom-table tr[data-book-year="2091"][data-book-number="1"]');
+        const heartbeat = (page, id) => page.waitForResponse((r) =>
+          r.url().includes("/custom/presence/") && r.request().method() === "POST" &&
+          r.request().postDataJSON()?.editing === id);
+        await rowOne(peer).getByText("Detail", { exact: false }).first().click();
+        await dialog(peer).waitFor();
+        await viewer.clock.runFor(4500);
+        assert.equal(await viewer.locator(".row-editors").count(), 0);
+        const editing = heartbeat(peer, first.id);
+        const note = dialog(peer).getByLabel("Catatan review");
+        await note.fill("Sedang mengetik");
+        await editing;
+        await viewer.clock.runFor(4500);
+        const marker = rowOne(viewer).locator(".row-editors");
+        await marker.waitFor();
+        assert.match(await marker.innerText(), /Sedang diedit oleh Rekan Tabel Kustom/);
+        assert.equal(await viewer.locator(".custom-table .row-editors").count(), 1);
+        assert.equal(await secondTab.locator(".row-editors").count(), 0);
+        await rowOne(viewer).locator("small").first().click();
+        await dialog(viewer).locator(".row-editors").waitFor();
+        await note.fill("");
+        const stopped = heartbeat(peer, null);
+        await peer.keyboard.press("Escape");
+        await stopped;
+        await viewer.clock.runFor(4500);
+        await dialog(viewer).locator(".row-editors").waitFor({ state: "detached" });
+        await viewer.keyboard.press("Escape");
+        await marker.waitFor({ state: "detached" });
         for (const page of [peer, secondTab]) {
           const leave = page.waitForResponse((res) => res.url().includes("/custom/presence/") && res.request().method() === "DELETE");
           await page.locator('a[href="/admin/internal/data-form"]').click();
           assert.equal((await leave).status(), 200);
         }
         await viewer.clock.runFor(15_000);
-        await presence(viewer).getByText("Tidak ada admin lain di tabel ini", { exact: true }).waitFor();
+        await presence(viewer).getByText("0 online", { exact: true }).waitFor();
       } finally {
         await viewer.close();
         await other.close();
       }
     });
+    await t.test("dua akun Eksternal melihat indikator hanya saat rekan mengedit", async () => {
+      const other = await browser.newContext();
+      const viewer = await context.newPage();
+      const peer = await other.newPage();
+      const row = await db.customRow.create({ data: { mode: "eksternal", bookYear: 2091, bookNumber: 1 } });
+      try {
+        await login(other, "panel-presence@bcupt.id", "PanelUji!2026");
+        for (const page of [viewer, peer]) {
+          await page.setViewportSize({ width: 950, height: 900 });
+          await page.goto(origin + "/admin/eksternal/tabel-kustom");
+          await page.getByLabel("Tahun buku tabel kustom").selectOption("2091");
+          const loaded = page.waitForResponse((r) => isRow(r, "GET", row.id));
+          await page.locator('tr[data-book-year="2091"][data-book-number="1"] small').first().click();
+          await loaded;
+        }
+        await viewer.waitForResponse((r) => r.url().includes("/custom/presence/"));
+        assert.equal(await dialog(viewer).locator(".row-editors").count(), 0);
+        await dialog(peer).getByLabel("Catatan review").fill("Contoh perubahan");
+        await dialog(viewer).getByText(/Sedang diedit oleh Rekan Tabel Kustom/).waitFor({timeout: 12000});
+        assert.equal(await dialog(peer).locator(".row-editors").count(), 0);
+        await viewer.screenshot({path: path.join(out, "eksternal-editing.png")});
+      } finally {
+        await viewer.close();
+        await other.close();
+        await db.customRow.delete({where: {id: row.id}});
+      }
+    });
     await t.test("timer pencarian awal tidak mengembalikan pagination ke halaman pertama", async () => {
       const page = await context.newPage();
       try {
-        const now = new Date(); await page.clock.install({ time: now }); await page.clock.pauseAt(now);
+        const now = new Date();
+        await page.clock.install({ time: new Date(now.getTime() - 60_000) });
+        await page.clock.pauseAt(now);
         await page.goto(origin + "/admin/internal/tabel-kustom");
         await page.getByLabel("Tahun buku tabel kustom").selectOption("2091");
         await page.locator('tr[data-book-number="1"][data-book-year="2091"]').waitFor();
@@ -191,6 +254,51 @@ test("panel detail kustom: desktop/mobile, draf, konflik, navigasi, izin dan res
         assert.equal(await storedColor(), "#dff1e5");
       } finally {
         await page.close();
+      }
+    });
+    await t.test("sinkron satu baris memeriksa konflik, mempertahankan data kerja dan bisa di-Undo", async () => {
+      const url = origin + "/api/admin/custom/rows/" + first.id + "/sync";
+      const headers = { "X-ROI-Mode": "internal" };
+      assert.equal((await context.request.get(url, { headers: { "X-ROI-Mode": "eksternal" } })).status(), 404);
+      assert.equal((await context.request.get(url.replace(first.id, second.id), { headers })).status(), 422);
+      const master = await db.submission.findUnique({ where: { id: source.id } });
+      const custom = await db.customColumn.create({ data: { mode: "internal", code: "custom_abc123abc123", type: "short", label: "Kolom kerja", position: 1100, options: [] } });
+      const extra = await db.customCell.create({ data: { mode: "internal", rowId: first.id, columnId: custom.id, value: "Tetap" } });
+      const other = await db.customCell.create({ data: { mode: "internal", rowId: second.id, columnId: vendor.id, value: "Baris lain" } });
+      const row = await db.customRow.update({ where: { id: first.id }, data: { reviewNote: "Catatan", reviewFlag: "problem", reviewChecked: true } });
+      const where = { rowId_columnId: { rowId: first.id, columnId: vendor.id } };
+      const cell = await db.customCell.update({ where, data: { color: "#ffeeaa" } });
+      const page = await openPage();
+      try {
+        const panel = dialog(page);
+        const preview = panel.getByRole("button", { name: "Sinkronkan baris ini" });
+        const apply = panel.getByRole("button", { name: "Terapkan ke baris ini" });
+        await preview.click();
+        await panel.locator(".row-sync-preview").getByText("Saat ini: Vendor kustom awal").waitFor();
+        await panel.getByRole("button", { name: "Batal", exact: true }).click();
+        assert.deepEqual(await db.customCell.findUnique({ where }), cell);
+        await preview.click(); await apply.waitFor();
+        await db.customCell.update({ where, data: { value: "Edit rekan" } });
+        await apply.click();
+        await panel.getByText(/Data berubah/).waitFor();
+        assert.equal((await db.customCell.findUnique({ where })).value, "Edit rekan");
+        await preview.click(); await apply.click();
+        await panel.getByText(/nilai disinkronkan/).waitFor();
+        assert.deepEqual(await db.customCell.findUnique({ where }), { ...cell, value: master.values.received_from });
+        assert.deepEqual(await db.customRow.findUnique({ where: { id: first.id } }), row);
+        assert.deepEqual(await db.submission.findUnique({ where: { id: source.id } }), master);
+        for (const record of [extra, other]) assert.deepEqual(await db.customCell.findUnique({ where: { id: record.id } }), record);
+        assert.ok(await db.activityLog.findFirst({ where: { action: "custom.row.sync", mode: "internal" } }));
+        const undone = page.waitForResponse((r) => r.url().endsWith("/custom/undo"));
+        await panel.getByRole("button", { name: /Undo/ }).click();
+        assert.equal((await undone).status(), 200);
+        assert.equal((await db.customCell.findUnique({ where })).value, "Edit rekan");
+      } finally {
+        await page.close();
+        await db.customCell.update({ where, data: { value: cell.value, color: null } });
+        await db.customCell.deleteMany({ where: { id: { in: [extra.id, other.id] } } });
+        await db.customColumn.delete({ where: { id: custom.id } });
+        await resetReview();
       }
     });
     await t.test("seluruh tipe field, kolom tersembunyi dan pembanding master", async () => {
@@ -393,6 +501,8 @@ test("panel detail kustom: desktop/mobile, draf, konflik, navigasi, izin dan res
         await restricted.route("**/api/admin/submissions/**", async (route) => { restrictedMasterRequests++; await route.continue(); });
         const page = await openPage(1, { width: 1440, height: 1000 }, restricted); let requests = 0;
         assert.equal(restrictedMasterRequests, 0, "akun tanpa izin Data Form tidak meminta master");
+        assert.equal(await dialog(page).getByText("Sinkronkan baris ini").count(), 0);
+        assert.equal((await restricted.request.get(origin + "/api/admin/custom/rows/" + first.id + "/sync", { headers: { "X-ROI-Mode": "internal" } })).status(), 403);
         assert.equal(await dialog(page).locator(".custom-master-value").count(), 0);
         const master = await restricted.request.get(origin + "/api/admin/submissions/" + source.id, { headers: { "X-ROI-Mode": "internal" } }); assert.equal(master.status(), 403);
         await page.close();

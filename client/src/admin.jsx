@@ -8,7 +8,8 @@ import { TermsEditor, TemplateEditor, Settings } from "./editors";
 import { Dashboard } from "./dashboard";
 import { Notifications, NotificationBell } from "./notifications";
 import { adminPaths, adminHref, goAdmin, navigateUrl, useLocation, followLink, queryUpdate, modeFromPath, rememberedMode, rememberMode } from "./navigation";
-import { adminMenus, masterReaderRole } from "../../shared/admin-routing";
+import { adminMenus } from "../../shared/admin-routing";
+import { BellIcon, LockIcon } from "./icons";
 import { adminEmailDomain, isBcuAdminEmail } from "../../shared/admin-email";
 import { AccountMenu } from "./account-menu";
 export function AdminApp({ config, refreshConfig }) {
@@ -97,8 +98,10 @@ export function AdminApp({ config, refreshConfig }) {
       </main>
     );
   if (active && page !== "settings" && !routeMode) return <Busy />;
+  const readOnly = !!me.admin.viewOnly?.includes(page);
   const props = {
-      key: activeMode + "-" + page,
+      key: activeMode + "-" + page + "-" + readOnly,
+      readOnly,
       mode: activeMode,
       onError: (e) => setError(e.message || e),
       admin: me.admin,
@@ -135,9 +138,12 @@ export function AdminApp({ config, refreshConfig }) {
                   setNav(false);
                 }}
               >
-                <span>{icon}</span>
+                <span>{id === "notifications" ? <BellIcon /> : icon}</span>
                 {label}
                 {id === "data" && <span className="small-tag">Master</span>}
+                {id !== "dashboard" && me.admin.viewOnly?.includes(id) && <span className="menu-view-lock" title="Hanya lihat" role="img" aria-label="Hanya lihat">
+                  <LockIcon />
+                </span>}
               </a>
             ))}
         </nav>
@@ -190,6 +196,7 @@ export function AdminApp({ config, refreshConfig }) {
               RECEIPT OF INVOICE / {page === "settings" ? "PENGATURAN UMUM" : activeMode.toUpperCase()}
             </span>
             <h1>{active?.[2] || (page ? "Akses menu dibatasi" : "Halaman tidak ditemukan")}</h1>
+            {active && readOnly && page !== "dashboard" && <small>Hanya lihat</small>}
           </div>
           <Notice type="error">{error}</Notice>
           {!page && <Notice>Alamat halaman admin tidak ditemukan. {firstPage && <a href={adminHref(firstPage[0], {}, activeMode)} onClick={followLink}>Buka {firstPage[2]}</a>}</Notice>}
@@ -373,7 +380,7 @@ function Login({ onLogin, config }) {
   );
 }
 function DataForm({ onError, admin }) {
-  const masterReader = admin.role === masterReaderRole;
+  const masterReader = admin.viewOnly?.includes("data");
   const { api, download } = modeClient();
   const route = useLocation();
   const defaults = { year: "current", q: "", from: "", to: "", vendor: "", status: "", sort: "submittedAt", dir: "desc", page: 1, followup: "" };
@@ -623,10 +630,10 @@ function DataForm({ onError, admin }) {
     </>
   );
 }
-function Logs({ onError, admin }) {
+function Logs({ onError, admin, readOnly }) {
   const { api, download } = modeClient();
   const route = useLocation(), requestedTab = route.searchParams.get("tab");
-  const tab = ["activity", "email", ...(admin.role === "superadmin" ? ["backups"] : [])].includes(requestedTab) ? requestedTab : "activity";
+  const tab = ["activity", "email", ...(!readOnly && admin.role === "superadmin" ? ["backups"] : [])].includes(requestedTab) ? requestedTab : "activity";
   const setTab = (value) => queryUpdate({ tab: value });
   const [logs, setLogs] = useState(null),
     [backups, setBackups] = useState([]),
@@ -666,7 +673,7 @@ function Logs({ onError, admin }) {
         {[
           ["activity", "Activity Log"],
           ["email", "Email Log"],
-          ...(admin.role === "superadmin"
+          ...(!readOnly && admin.role === "superadmin"
             ? [["backups", "Backup & Restore"]]
             : []),
         ].map(([id, label]) => (
@@ -711,7 +718,7 @@ function Logs({ onError, admin }) {
                 onChange={(e) => setTo(e.target.value)}
               />
             </label>
-            {["csv", "xlsx"].map((ext) => (
+            {!readOnly && ["csv", "xlsx"].map((ext) => (
               <button
                 key={ext}
                 className="secondary"
