@@ -175,7 +175,21 @@ PUT custom/cell pada kolom number menerima number finite atau string desimal/sci
 
 Rute baru berada di /admin/notifications, memerlukan login dan mode session aktif. GET recipients, unread, daftar ?box=inbox|sent&unread=0|1&page=1; POST root untuk membuat; POST :id/read, read-all, :id/cancel untuk baca/batalkan. Semua mutasi memerlukan CSRF. Mode/penerima tidak dapat dilewati dengan ID pesan. Payload, hak akses, jadwal dan migrasi dijelaskan di [NOTIFIKASI_ADMIN.md](NOTIFIKASI_ADMIN.md).
 
-Ringkasan tahunan: GET /api/admin/dashboard?year=current|YYYY (all ditolak), mode dari session. Mengembalikan agregat total/today/last7/vendors/failed, daily[30], monthly[12], currencies (total string desimal per mata uang), topVendors/topByValue, compositions, sources, emails, duration dan followups. GET /api/admin/submissions dan /export/:format menerima followup=legality|email, dikombinasikan dengan filter tahun/pencarian/vendor/tanggal/status. Detail definisi: RINGKASAN_ADMIN.md.
+Ringkasan tahunan memakai `GET /api/admin/dashboard?year=current|YYYY` untuk mode aktif. Hasil mencakup total/today/last7/vendors/failed, daily[30], monthly[12], currencies (total string desimal per mata uang), topVendors/topByValue, compositions, sources, emails, duration dan followups. Nilai `failed` menghitung invoice dengan pengiriman terakhir gagal. `emails.failed` menghitung semua percobaan gagal. Lihat RINGKASAN_ADMIN.md.
+
+### Status penyerahan dan aktivitas
+
+Form yang berhasil disimpan menghasilkan `status=diterima`. Validasi yang gagal tidak menghasilkan invoice. Daftar dan detail Data Form serta ekspor memakai log email terakhir untuk mode dan ID penyerahan yang sama, diurutkan menurut `createdAt` lalu `id` secara menurun. Jawaban dan status awal pada tabel master tetap utuh.
+
+| Nilai status | Arti |
+| --- | --- |
+| `diterima` | Form tersimpan dan belum ada percobaan email tercatat. |
+| `email_diterima` | SMTP menerima pengiriman terakhir. Aplikasi tidak melacak pengantaran ke kotak masuk. |
+| `email_gagal` | Percobaan terakhir gagal, termasuk kegagalan membuat lampiran. |
+
+`GET /api/admin/submissions` dan `/api/admin/submissions/export/:format` menerima `status` sesuai tabel dan `followup=legality|email`, bersama filter tahun, pencarian, vendor, dan tanggal. Daftar mendukung `sort=status`.
+
+`GET /api/admin/logs/activity?action=submission.create` memfilter submit yang berhasil. Catatan baru memuat referensi, vendor, tahun dan nomor buku, waktu, serta status awal. Gunakan `action=email.terkirim` atau `action=email.gagal` untuk riwayat pengiriman.
 
 Konfigurasi OAuth Google/Outlook dihapus. Startup/restore menghapus key mail_oauth_*; metode yang sudah tidak didukung menjadi none, sedangkan metode dan kredensial SMTP dipertahankan.
 

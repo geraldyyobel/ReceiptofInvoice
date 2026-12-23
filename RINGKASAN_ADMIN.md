@@ -19,7 +19,8 @@ Satu pesan ditampilkan, paling baru dahulu. Tombol kiri/kanan, tombol panah keyb
 | Top 10 vendor | Dapat diurutkan berdasarkan jumlah penyerahan atau nilai per mata uang. Pada peringkat nilai, jumlah penyerahan juga mengikuti mata uang terpilih. Tidak ada peringkat nilai gabungan lintas mata uang. |
 | Komposisi | PPN: ada_ppn. Jasa: invoice_jasa. Subvendor: Ya jika salah satu ada_subvendor_1..4 adalah Ya; Tidak jika pertanyaan pertama Tidak tanpa jawaban Ya berikutnya. Jawaban kosong/tidak dikenal dipisahkan dari Tidak. |
 | Sumber permintaan | Jawaban permintaan_via, dikelompokkan tanpa membedakan huruf besar/kecil. Opsi gabungan Telepon/WhatsApp tetap gabungan karena tidak dapat ditebak salurannya. |
-| Status email | Semua percobaan kirim berhasil/gagal yang terkait invoice tahun buku terpilih; email tes tanpa invoice tidak dihitung. Email Log membuka riwayat lengkap mode aktif. |
+| Email gagal | Jumlah invoice yang pengiriman terakhirnya gagal. Klik kartu untuk membuka Data Form yang sudah difilter jika memiliki akses. Setelah pengiriman ulang berhasil, jumlah berkurang. |
+| Riwayat pengiriman email | Semua percobaan untuk invoice tahun buku terpilih, termasuk pengiriman ulang. Email tes tanpa invoice tidak dihitung. Email Log membuka riwayat lengkap mode aktif. |
 | Waktu rata-rata | submittedAt - startedAt, termasuk jeda/draft. Waktu negatif/tidak valid dikecualikan dan jumlah pengecualiannya terlihat. Bukan waktu mengetik aktif. |
 | Tindak lanjut | Legalitas: jawaban Belum. Email: percobaan terakhir per invoice berstatus gagal; setelah kirim ulang berhasil, invoice keluar dari daftar. Maksimal lima contoh per kategori, tautan membuka Data Form dengan tahun buku dan filter yang cocok. |
 

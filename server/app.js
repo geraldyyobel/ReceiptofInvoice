@@ -3,7 +3,8 @@ import { hasAccountPassword } from "./password-state.js";
 import { adminModes, globalAdminApi } from "../shared/admin-routing.js";
 import { validateEmailTemplate } from "../shared/email-placeholders.js";
 import { previewEmail } from "./email-template.js";
-import { dashboard, followupSelection } from "./dashboard.js";
+import { dashboard, followupSelection, withSubmissionStatus } from "./dashboard.js";
+import { submissionStatuses } from "../shared/submission-status.js";
 import express from "express";
 import { safeMailSettings, emailTransport } from "./mail-settings.js";
 import { termsVisibility, visibilityKey, checkTermsConsent } from "./terms.js";
@@ -454,7 +455,8 @@ app.post(
           req,
           "submission.create",
           null,
-          { id: sub.id, reference },
+          { id: sub.id, reference, vendor: sub.vendor, bookYear: sub.bookYear,
+            bookNumber: sub.bookNumber, status: sub.status, submittedAt: submittedAt.toISOString() },
           mode,
           tx,
         );
@@ -465,6 +467,7 @@ app.post(
     res.status(201).json({
       id: sub.id,
       reference: sub.reference,
+      status: sub.status,
       bookYear: sub.bookYear,
       bookNumber: sub.bookNumber,
       token,
@@ -664,7 +667,7 @@ async function submissionWhere(req) {
         }
       : {}),
     ...(req.query.vendor ? { vendor: textSearch(req.query.vendor) } : {}),
-    ...(req.query.status ? { status: String(req.query.status) } : {}),
+    ...(req.query.status ? { status: z.enum(Object.keys(submissionStatuses)).parse(req.query.status) } : {}),
     submittedAt: dateFilter(req.query, tz),
   };
 }
@@ -691,14 +694,11 @@ app.get("/api/admin/submissions", async (req, res) => {
       ? req.query.sort
       : "submittedAt",
     dir = req.query.dir === "asc" ? "asc" : "desc";
-  let filteredTotal;
-  if (req.query.followup) {
-    const selection = await followupSelection(where, req.query.followup, { skip: (page - 1) * size, take: size, sort, dir });
-    where.id = { in: selection.ids }; filteredTotal = selection.total;
-  }
-  res.json({
-    rows: await db.submission.findMany({
-      where,
+  const selection = req.query.followup || where.status || sort === "status"
+    ? await followupSelection(where, req.query.followup, { skip: (page - 1) * size, take: size, sort, dir })
+    : null;
+  const rows = await db.submission.findMany({
+      where: selection ? { mode: req.mode, id: { in: selection.ids } } : where,
       select: {
         id: true,
         bookYear: true,
@@ -707,13 +707,14 @@ app.get("/api/admin/submissions", async (req, res) => {
         vendor: true,
         email: true,
         submittedAt: true,
-        status: true,
       },
-      orderBy: [{ bookYear: "desc" }, { [sort]: dir }, { id: "asc" }],
-      skip: req.query.followup ? 0 : (page - 1) * size,
+      orderBy: selection ? undefined : [{ bookYear: "desc" }, { [sort]: dir }, { id: "asc" }],
+      skip: selection ? 0 : (page - 1) * size,
       take: size,
-    }),
-    total: filteredTotal ?? await db.submission.count({ where }),
+    });
+  res.json({
+    rows: await withSubmissionStatus(req.mode, rows, selection),
+    total: selection?.total ?? await db.submission.count({ where }),
     page,
     size,
     years: await bookYears(db, "submission", req.mode),
@@ -722,11 +723,12 @@ app.get("/api/admin/submissions", async (req, res) => {
 });
 app.get("/api/admin/submissions/export/:format", async (req, res) => {
   const where = await submissionWhere(req);
-  if (req.query.followup) where.id = { in: (await followupSelection(where, req.query.followup)).ids };
-  const rows = await db.submission.findMany({
-    where,
+  const selection = req.query.followup || where.status
+    ? await followupSelection(where, req.query.followup) : null;
+  const rows = await withSubmissionStatus(req.mode, await db.submission.findMany({
+    where: selection ? { mode: req.mode, id: { in: selection.ids } } : where,
     orderBy: { submittedAt: "desc" },
-  });
+  }), selection);
   const codes = [...new Set(rows.flatMap((r) => Object.keys(r.values)))];
   await exportSheet(
     req,
@@ -736,6 +738,7 @@ app.get("/api/admin/submissions/export/:format", async (req, res) => {
       { code: "bookYear", label: "Tahun Buku" },
       { code: "bookNumber", label: "No. Buku" },
       { code: "submittedAt", label: "Waktu selesai" },
+      { code: "$status", label: "Status" },
       ...codes.map((code) => ({ code, label: code })),
     ],
     rows.map((r) => ({
@@ -744,6 +747,7 @@ app.get("/api/admin/submissions/export/:format", async (req, res) => {
       bookYear: r.bookYear,
       bookNumber: r.bookNumber,
       submittedAt: r.submittedAt.toISOString(),
+      $status: submissionStatuses[r.status],
     })),
   );
 });
@@ -756,7 +760,8 @@ app.get("/api/admin/submissions/:id", async (req, res) => {
     for (const field of form.fields)
       if (field.type === "file" && data.values[field.code]) data.values[field.code] = "File terunggah";
   }
-  res.json({ ...data, form });
+  const [result] = await withSubmissionStatus(req.mode, [data]);
+  res.json({ ...result, form });
 });
 app.get("/api/admin/submissions/:id/document/:format", download);
 app.post(
@@ -1182,6 +1187,7 @@ app.get("/api/admin/logs/:kind", async (req, res) => {
   const email = req.params.kind === "email",
     table = email ? "emailLog" : "activityLog",
     where = {
+      ...(!email && req.query.action ? { action: z.string().max(100).parse(req.query.action) } : {}),
       ...(email
         ? { OR: [{ mode: req.mode }, { mode: "global", submissionId: null }] }
         : { OR: [{ mode: req.mode }, { mode: null }] }),

@@ -127,13 +127,16 @@ export function Dashboard({ navigate, admin }) {
             ["today", "Masuk hari ini", d.today, "Diterima hari ini"],
             ["week", "7 hari terakhir", d.last7, "Termasuk hari ini"],
             ["vendors", "Vendor unik", d.vendors, "Nama tanpa membedakan huruf besar dan kecil"],
-            ["failed", "Email gagal", d.failed, "Jumlah percobaan kirim yang gagal"],
-          ].map(([key, label, count, help]) => (
-            <div className={`stat metric-${key}`} key={key} title={help}>
+            ["failed", "Email gagal", d.failed, "Invoice dengan pengiriman terakhir gagal"],
+          ].map(([key, label, count, help]) => {
+            const clickable = key === "failed" && canSeeData;
+            const Metric = clickable ? "button" : "div";
+            return <Metric className={`stat metric-${key}`} key={key} title={help}
+              onClick={clickable ? () => navigate("data", { year: String(d.year), status: "email_gagal" }) : undefined}>
               <span><Icon name={key} />{label}</span>
               <strong className={key === "failed" && count > 0 ? "has-failures" : ""}>{number(count)}</strong>
-            </div>
-          ))}
+            </Metric>;
+          })}
         </div>
         <div className={inbox ? "dashboard-grid dashboard-lead" : ""}>
           <section className="paper trend-panel">
@@ -173,14 +176,14 @@ export function Dashboard({ navigate, admin }) {
                 <div key={c.currency}><dt>{c.currency}</dt><dd>{money(c.total)}</dd></div>)}</dl>
             </section>
             <section className="paper">
-              <div className="between"><h2>Status email</h2>
+              <div className="between"><h2>Riwayat pengiriman email</h2>
                 {can("logs") && <button className="dashboard-link" onClick={() => navigate("logs", { tab: "email" })}>Buka Email Log →</button>}
               </div>
               <div className="email-totals">
                 <span>Berhasil<strong>{number(d.emails.sent)}</strong></span>
                 <span>Gagal<strong className={d.emails.failed ? "has-failures" : ""}>{number(d.emails.failed)}</strong></span>
               </div>
-              <p className="muted">Termasuk pengiriman ulang untuk invoice tahun {d.year}. Email tes dikecualikan.</p>
+              <p className="muted">Semua percobaan untuk invoice tahun {d.year}, termasuk pengiriman ulang. Email tes dikecualikan.</p>
             </section>
             <section className="paper">
               <h2>Waktu pengisian rata-rata</h2>

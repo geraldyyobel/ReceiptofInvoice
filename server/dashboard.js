@@ -95,13 +95,39 @@ export async function dashboard(mode, requestedYear, now = new Date(), { include
         return x > y ? -1 : x < y ? 1 : a.name.localeCompare(b.name);
       }).slice(0, 10).map((v) => ({ name: v.name, count: v.counts.get(currency), total: decimal(v.currencies.get(currency)) })) }));
   return { year, currentYear, years: await bookYears(db, "submission", mode), zone, total, today, last7,
-    vendors: [...vendors.keys()].filter((k) => k !== "tidak diisi").length, failed,
+    vendors: [...vendors.keys()].filter((k) => k !== "tidak diisi").length, failed: failedCount,
     daily, monthly, currencies: serialize(currencies),
     topByValue, topVendors: [...vendors.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 10)
       .map((v) => ({ name: v.name, count: v.count, currencies: serialize(v.currencies) })),
     compositions, sources: [...sources.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     emails: { sent, failed }, duration: { averageSeconds: durationCount ? durationSum / durationCount / 1000 : null, valid: durationCount, excluded: total - durationCount },
     followups: { legality: { count: legalityCount, rows: legality }, email: { count: failedCount, rows: failedEmails } } };
+}
+
+// Match the dashboard's ordering, including retries in the same millisecond.
+// The master remains immutable. A test email has no submissionId and cannot match.
+const emailField = (name) => Prisma.raw(process.env.DATABASE_PROVIDER === "mysql"
+  ? `e.\`${name}\`` : `e."${name}"`);
+const latestEmail = Prisma.sql`(SELECT e.status FROM email_logs e
+  WHERE e.mode = s.mode AND ${emailField("submissionId")} = s.id
+  ORDER BY ${emailField("createdAt")} DESC, e.id DESC LIMIT 1)`;
+const masterStatus = Prisma.sql`CASE ${latestEmail}
+  WHEN 'terkirim' THEN 'email_diterima' WHEN 'gagal' THEN 'email_gagal' ELSE 'diterima' END`;
+
+export async function withSubmissionStatus(mode, rows, selection) {
+  if (selection) {
+    const byId = new Map(rows.map(r => [r.id, r]));
+    return selection.matches.filter(r => byId.has(r.id))
+      .map(({ id, status }) => ({ ...byId.get(id), status }));
+  }
+  const statuses = new Map();
+  for (let i = 0; i < rows.length; i += 500) {
+    const ids = rows.slice(i, i + 500).map(r => r.id);
+    const results = await db.$queryRaw(Prisma.sql`SELECT s.id, ${masterStatus} AS status
+      FROM submissions s WHERE s.mode = ${mode} AND s.id IN (${Prisma.join(ids)})`);
+    for (const r of results) statuses.set(r.id, r.status);
+  }
+  return rows.map(row => ({ ...row, status: statuses.get(row.id) ?? "diterima" }));
 }
 
 // Portable, parameterized predicates for the Data Form follow-up links.
@@ -116,9 +142,7 @@ export function followupPredicate(kind) {
     return Prisma.sql`LOWER(TRIM(${json})) = 'belum'`;
   }
   if (kind === "email") {
-    const q = (n) => Prisma.raw(mysql ? `\`${n}\`` : `"${n}"`);
-    return Prisma.sql`(SELECT e.status FROM email_logs e WHERE e.mode = ${col("mode")} AND e.${q("submissionId")} = s.id
-      ORDER BY e.${q("createdAt")} DESC, e.id DESC LIMIT 1) = 'gagal'`;
+    return Prisma.sql`${latestEmail} = 'gagal'`;
   }
   throw fail("Filter tindak lanjut tidak valid", 422);
 }
@@ -126,21 +150,23 @@ export function followupPredicate(kind) {
 export async function followupSelection(where, kind, { skip = 0, take, sort = "submittedAt", dir = "desc" } = {}) {
   const mysql = process.env.DATABASE_PROVIDER === "mysql";
   const col = (name) => Prisma.raw(mysql ? `s.\`${name}\`` : `s."${name}"`);
-  const conditions = [Prisma.sql`s.mode = ${where.mode}`, followupPredicate(kind)];
+  const conditions = [Prisma.sql`s.mode = ${where.mode}`];
+  if (kind) conditions.push(followupPredicate(kind));
   if (where.bookYear) conditions.push(Prisma.sql`${col("bookYear")} = ${where.bookYear}`);
   const contains = (name, value) => Prisma.sql`LOWER(${col(name)}) LIKE ${"%" + value.toLowerCase().replace(/[!%_]/g, (c) => "!" + c) + "%"} ESCAPE '!'`;
   if (where.vendor) conditions.push(contains("vendor", where.vendor.contains));
-  if (where.status) conditions.push(Prisma.sql`s.status = ${where.status}`);
+  if (where.status) conditions.push(Prisma.sql`${masterStatus} = ${where.status}`);
   if (where.OR) conditions.push(Prisma.sql`(${Prisma.join(where.OR.map((r) => {
     const [key, filter] = Object.entries(r)[0]; return contains(key, filter.contains);
   }), " OR ")})`);
   if (where.submittedAt?.gte) conditions.push(Prisma.sql`${col("submittedAt")} >= ${where.submittedAt.gte}`);
   if (where.submittedAt?.lte) conditions.push(Prisma.sql`${col("submittedAt")} <= ${where.submittedAt.lte}`);
   const clause = Prisma.sql`FROM submissions s WHERE ${Prisma.join(conditions, " AND ")}`;
-  const sortCol = col(["reference", "vendor", "submittedAt", "status", "bookNumber"].includes(sort) ? sort : "submittedAt");
+  const sortCol = sort === "status" ? masterStatus
+    : col(["reference", "vendor", "submittedAt", "bookNumber"].includes(sort) ? sort : "submittedAt");
   const direction = Prisma.raw(dir === "asc" ? "ASC" : "DESC");
-  const rows = await db.$queryRaw(Prisma.sql`SELECT s.id ${clause} ORDER BY ${col("bookYear")} DESC, ${sortCol} ${direction}, s.id ASC
+  const rows = await db.$queryRaw(Prisma.sql`SELECT s.id, ${masterStatus} AS status ${clause} ORDER BY ${col("bookYear")} DESC, ${sortCol} ${direction}, s.id ASC
     ${take !== undefined ? Prisma.sql`LIMIT ${take} OFFSET ${skip}` : Prisma.empty}`);
   const [count] = await db.$queryRaw(Prisma.sql`SELECT COUNT(*) AS total ${clause}`);
-  return { ids: rows.map((r) => r.id), total: Number(count.total) };
+  return { ids: rows.map((r) => r.id), matches: rows, total: Number(count.total) };
 }

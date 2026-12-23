@@ -97,6 +97,10 @@
 }
 .dashboard .metric-total { background: var(--ink); color: #fff; border: none; }
 .dashboard .metric-total span, .dashboard .metric-total svg { color: #fff; }
+.dashboard button.metric-failed { text-align: left; color: var(--ink); white-space: normal; }
+.dashboard button.metric-failed > span::after { content: "→"; margin-left: auto; }
+.dashboard button.metric-failed:hover { background: #f3f6f5; }
+.dashboard button.metric-failed:focus-visible { outline-offset: -3px; }
 .dashboard .has-failures { color: #ac3d2e; }
 .trend-plot { position: relative; margin: 18px 0 10px; }
 .dashboard-chart { display: block; width: 100%; }

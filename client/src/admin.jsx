@@ -9,6 +9,7 @@ import { Dashboard } from "./dashboard";
 import { Notifications, NotificationBell } from "./notifications";
 import { adminPaths, adminHref, goAdmin, navigateUrl, useLocation, followLink, queryUpdate, modeFromPath, rememberedMode, rememberMode } from "./navigation";
 import { adminMenus } from "../../shared/admin-routing";
+import { submissionStatuses } from "../../shared/submission-status";
 import { BellIcon, LockIcon } from "./icons";
 import { adminEmailDomain, isBcuAdminEmail } from "../../shared/admin-email";
 import { AccountMenu } from "./account-menu";
@@ -386,6 +387,13 @@ function Login({ onLogin, config }) {
     </div>
   );
 }
+function SubmissionStatus({ status }) {
+  const style = status === "email_gagal" ? "failed" : status === "diterima" ? "received" : "";
+  return <span className={`status ${style}`} title={status === "email_diterima"
+    ? "Server SMTP menerima pengiriman. Pengantaran ke kotak masuk belum terkonfirmasi." : undefined}>
+    {submissionStatuses[status]}
+  </span>;
+}
 function DataForm({ onError, admin }) {
   const masterReader = admin.viewOnly?.includes("data");
   const { api, download } = modeClient();
@@ -397,7 +405,8 @@ function DataForm({ onError, admin }) {
   const [data, setData] = useState(null),
     [detail, setDetail] = useState(null),
     [email, setEmail] = useState(""),
-    [message, setMessage] = useState("");
+    [sending, setSending] = useState(false),
+    [reload, setReload] = useState(0);
   const query = new URLSearchParams(
     Object.entries(filters).filter(([, v]) => v !== ""),
   );
@@ -407,7 +416,31 @@ function DataForm({ onError, admin }) {
       .then((result) => { if (active) setData(result); })
       .catch((e) => { if (active) onError(e); });
     return () => { active = false; };
-  }, [JSON.stringify(filters)]);
+  }, [JSON.stringify(filters), reload]);
+  async function resend(e) {
+    e.preventDefault();
+    if (sending) return;
+    const url = "/admin/submissions/" + detail.id;
+    const update = (changes) => setDetail(current =>
+      current?.id === detail.id ? { ...current, ...changes } : current);
+    setSending(true);
+    update({ message: "", mailError: "" });
+    try {
+      const result = await api(url + "/email", { method: "POST", body: { email } });
+      update({ message: result.message });
+    } catch (err) {
+      update({ mailError: err.message });
+    } finally {
+      setReload(n => n + 1);
+      try {
+        const latest = await api(url);
+        update({ status: latest.status });
+      } catch {
+        update({ status: null });
+      }
+      setSending(false);
+    }
+  }
   const f = (k, v) =>
     setFilters({ ...filters, [k]: v, page: k === "page" ? v : 1 }, { replace: ["q", "vendor", "from", "to"].includes(k) });
   return (
@@ -477,7 +510,8 @@ function DataForm({ onError, admin }) {
           onChange={(e) => f("status", e.target.value)}
         >
           <option value="">Semua status</option>
-          <option value="diterima">Diterima</option>
+          {Object.entries(submissionStatuses).map(([key, label]) =>
+            <option key={key} value={key}>{label}</option>)}
         </select>
       </div>
       <section className="paper table-paper">
@@ -523,7 +557,7 @@ function DataForm({ onError, admin }) {
                   </td>
                   <td>{date(row.submittedAt)}</td>
                   <td>
-                    <span className="status">{row.status}</span>
+                    <SubmissionStatus status={row.status} />
                   </td>
                   <td>
                     <button
@@ -555,6 +589,9 @@ function DataForm({ onError, admin }) {
       </section>
       {detail && (
         <Modal title={detail.reference} onClose={() => setDetail(null)}>
+          {detail.status ? <SubmissionStatus status={detail.status} /> :
+            <Notice type="error">Status terbaru belum dapat dimuat. Buka kembali detail invoice.</Notice>}
+          {detail.status === "email_diterima" && <small> Server SMTP menerima pengiriman. Pengantaran ke kotak masuk belum terkonfirmasi.</small>}
           <p className="muted">
             Buku: {detail.bookYear} · Nomor buku: {detail.bookNumber}<br />
             Mulai: {date(detail.startedAt)} · Selesai:{" "}
@@ -610,28 +647,19 @@ function DataForm({ onError, admin }) {
               </button>
             ))}
           </div>
-          <form
-            className="inline"
-            onSubmit={(e) => {
-              e.preventDefault();
-              api("/admin/submissions/" + detail.id + "/email", {
-                method: "POST",
-                body: { email },
-              })
-                .then((r) => setMessage(r.message))
-                .catch(onError);
-            }}
-          >
+          <form className="inline" onSubmit={resend}>
             <input
               type="email"
               required
               aria-label="Email kirim ulang"
+              disabled={sending}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
-            <button className="secondary">Kirim ulang email</button>
+            <button className="secondary" disabled={sending}>{sending ? "Mengirim…" : "Kirim ulang email"}</button>
           </form></>}
-          <Notice type="success">{message}</Notice>
+          <Notice type="success">{detail.message}</Notice>
+          <Notice type="error">{detail.mailError}</Notice>
         </Modal>
       )}
     </>
@@ -643,6 +671,7 @@ function Logs({ onError, admin, readOnly }) {
   const tab = ["activity", "email", ...(!readOnly && admin.role === "superadmin" ? ["backups"] : [])].includes(requestedTab) ? requestedTab : "activity";
   const setTab = (value) => queryUpdate({ tab: value });
   const [logs, setLogs] = useState(null),
+    [action, setAction] = useState(""),
     [backups, setBackups] = useState([]),
     [q, setQ] = useState(""),
     [from, setFrom] = useState(""),
@@ -654,6 +683,7 @@ function Logs({ onError, admin, readOnly }) {
     [info, setInfo] = useState(""),
     [reload, setReload] = useState(0);
   const query = new URLSearchParams({ q, page, from, to });
+  if (tab === "activity" && action) query.set("action", action);
   useEffect(() => {
     let active = true;
     setLogs(null);
@@ -662,7 +692,7 @@ function Logs({ onError, admin, readOnly }) {
       .then((result) => { if (active) { if (backupTab) setBackups(result); else setLogs(result); } })
       .catch((e) => { if (active) onError(e); });
     return () => { active = false; };
-  }, [tab, q, page, from, to, reload]);
+  }, [tab, q, page, from, to, reload, action]);
   async function work(fn) {
     setBusy(true);
     try {
@@ -700,6 +730,13 @@ function Logs({ onError, admin, readOnly }) {
       {tab !== "backups" ? (
         <>
           <div className="filterbar">
+            {tab === "activity" && <select aria-label="Jenis aktivitas" value={action}
+              onChange={e => { setAction(e.target.value); setPage(1); }}>
+              <option value="">Semua aktivitas</option>
+              <option value="submission.create">Submit form invoice</option>
+              <option value="email.terkirim">Email diterima</option>
+              <option value="email.gagal">Email gagal</option>
+            </select>}
             <input
               placeholder="Cari log…"
               aria-label="Cari log"
@@ -775,7 +812,9 @@ function Logs({ onError, admin, readOnly }) {
                       ) : (
                         <>
                           <td>{r.actor}</td>
-                          <td>{r.action}</td>
+                          <td>{r.action === "submission.create" ? "Submit form invoice" : r.action}
+                            {typeof r.after?.reference === "string" && <small>{r.after.reference}</small>}
+                          </td>
                           <td>{r.ip}</td>
                           <td>
                             <details>

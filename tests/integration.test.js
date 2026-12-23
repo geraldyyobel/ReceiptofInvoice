@@ -87,6 +87,15 @@ test("API, keamanan, CRUD, email mock, PDF dan restore end-to-end", async (t) =>
         await post(vendor, "/api/public/eksternal/submit", body, vc).expect(201)
       ).body;
       assert.match(sub.reference, /^ROI-EKS-\d{4}-\d{6}$/);
+      assert.equal(sub.status, "diterima");
+      assert.equal((await admin.get("/api/admin/submissions/" + sub.id).expect(200)).body.status, "diterima");
+      const activity = (await admin.get("/api/admin/logs/activity?action=submission.create").expect(200)).body;
+      assert.ok(activity.rows.every(r => r.action === "submission.create"));
+      const entry = activity.rows.find(r => r.after.id === sub.id);
+      assert.equal(entry.mode, "eksternal");
+      assert.equal(entry.after.reference, sub.reference);
+      assert.equal(entry.after.bookNumber, sub.bookNumber);
+      assert.equal(entry.after.status, "diterima");
       const row = await db.submission.findUnique({ where: { id: sub.id } });
       assert.equal(row.values.total, 100.1);
       assert.equal(row.values.vat, undefined);
@@ -1060,6 +1069,8 @@ test("API, keamanan, CRUD, email mock, PDF dan restore end-to-end", async (t) =>
         }),
         1,
       );
+      const status = async () => (await admin.get("/api/admin/submissions/" + sub.id).expect(200)).body.status;
+      assert.equal(await status(), "email_diterima");
       await assert.rejects(() =>
         sendMail({
           recipient: "test@example.com",
@@ -1073,6 +1084,14 @@ test("API, keamanan, CRUD, email mock, PDF dan restore end-to-end", async (t) =>
         }),
       );
       assert.equal(await db.emailLog.count({ where: { status: "gagal" } }), 1);
+      assert.equal(await status(), "email_gagal");
+      const resend = result => sendMail({ recipient: "test@example.com", sub: row,
+        req: { mode: row.mode }, transport: { sendMail: async () => result } });
+      await assert.rejects(resend({ rejected: ["test@example.com"], accepted: [] }));
+      assert.equal(await status(), "email_gagal");
+      await resend({ accepted: ["test@example.com"] });
+      assert.equal(await status(), "email_diterima");
+      assert.deepEqual(await db.submission.findUnique({ where: { id: sub.id } }), row);
     },
   );
   await t.test("upload validasi signature dan isolasi akses", async () => {
@@ -1330,7 +1349,7 @@ test("API, keamanan, CRUD, email mock, PDF dan restore end-to-end", async (t) =>
   );
   await t.test(
     "hapus pertanyaan tersembunyi dari form Internal aktif; riwayat dan Eksternal tetap",
-    async () => {
+    async (internal) => {
       const original = (await vendor.get("/api/public/internal/form")).body;
       const historicalPayload = {
         formVersionId: original.form.id,
@@ -1348,6 +1367,43 @@ test("API, keamanan, CRUD, email mock, PDF dan restore end-to-end", async (t) =>
           vc,
         ).expect(201)
       ).body;
+      await internal.test("Internal: submit, gagal kirim publik, admin kirim ulang, dashboard dan log", async context => {
+        const get = url => admin.get("/api/admin/" + url).set("X-ROI-Mode", "internal").expect(200);
+        const status = async () => (await get("submissions/" + historical.id)).body.status;
+        const failed = async () => (await get("dashboard?year=" + historical.bookYear)).body.failed;
+        const baseline = await failed();
+        assert.equal(await status(), "diterima");
+        const activity = (await get("logs/activity?action=submission.create")).body;
+        assert.ok(activity.rows.some(r => r.mode === "internal" && r.after.reference === historical.reference));
+        const email = "internal@example.test";
+        let attempts = 0;
+        context.mock.method(nodemailer, "createTransport", () => ({
+          async sendMail() {
+            if (++attempts === 1) throw Error("SMTP mock gagal");
+            return { accepted: [email] };
+          },
+        }));
+        const oldHost = process.env.SMTP_HOST;
+        process.env.SMTP_HOST = "smtp.example.test";
+        try {
+          await post(vendor, "/api/public/submissions/" + historical.id + "/email", { email }, vc)
+            .set("X-Document-Token", historical.token).expect(502);
+          assert.equal(await status(), "email_gagal");
+          assert.equal(await failed(), baseline + 1);
+          await post(admin, "/api/admin/submissions/" + historical.id + "/email", { email })
+            .set("X-ROI-Mode", "internal").expect(200);
+          assert.equal(attempts, 2);
+          assert.equal(await status(), "email_diterima");
+          assert.equal(await failed(), baseline);
+          for (const action of ["email.gagal", "email.terkirim"]) {
+            const log = (await get("logs/activity?action=" + action)).body;
+            assert.ok(log.rows.some(r => r.after.reference === historical.reference));
+          }
+        } finally {
+          if (oldHost === undefined) delete process.env.SMTP_HOST;
+          else process.env.SMTP_HOST = oldHost;
+        }
+      });
       const externalBefore = await db.form.findUnique({
         where: { mode: "eksternal" },
       });

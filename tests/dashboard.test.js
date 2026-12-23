@@ -30,10 +30,14 @@ test("Ringkasan: agregasi tahunan, tindak lanjut, carousel dan grafik responsif"
       submission("other-mode", { amount_nett: 999999 }, undefined, { mode: "internal" }),
     ] });
     await db.emailLog.createMany({ data: [email("dashboard-email-a1", "dashboard-test-a", "gagal", "2091-12-31T17:16:00Z"), email("dashboard-email-a2", "dashboard-test-a", "terkirim", "2091-12-31T17:17:00Z"), email("dashboard-email-b1", "dashboard-test-b", "gagal", "2091-12-30T01:00:00Z"), { ...email("dashboard-email-cross", "dashboard-test-a", "gagal", "2091-12-31T17:18:00Z"), mode: "internal" }, email("dashboard-email-test", null, "gagal", "2091-12-31T17:19:00Z")] });
+    await db.emailLog.create({ data: {
+      ...email("dashboard-internal", "dashboard-test-other-mode", "gagal", "2091-12-31T17:16:00Z"), mode: "internal",
+    } });
     await t.test("batches >500, zona waktu, mata uang tepat, jawaban kosong dan kirim ulang berhasil", async () => {
       const d = await dashboard(mode, String(year), now);
       assert.equal(d.total, 504); assert.equal(d.today, 1); assert.equal(d.last7, 3); assert.equal(d.vendors, 3);
       assert.deepEqual(d.emails, { sent: 1, failed: 2 });
+      assert.equal(d.failed, 1);
       assert.deepEqual(d.currencies, [{ currency: "IDR", total: "9007199254741003.60" }, { currency: "USD", total: "1004.00" }]);
       assert.equal(d.daily.reduce((n, r) => n + r.count, 0), 3);
       assert.equal(d.monthly[1].count, 501); assert.equal(d.monthly[11].count, 3);
@@ -63,6 +67,24 @@ test("Ringkasan: agregasi tahunan, tindak lanjut, carousel dan grafik responsif"
       const csv = await agent.get(`/api/admin/submissions/export/csv?year=${year}&followup=email`).expect(200);
       assert.ok(csv.text.includes("DASHBOARD-b")); assert.ok(!csv.text.includes("DASHBOARD-a"));
       await agent.get(`/api/admin/submissions?year=${year}&followup=invalid`).expect(422);
+    });
+    await t.test("status terakhir mengikuti mode, tahun, filter, urutan, dan ekspor", async () => {
+      const url = `/api/admin/submissions?year=${year}`;
+      for (const [status, total, first] of [["diterima", 502, "c"], ["email_diterima", 1, "a"], ["email_gagal", 1, "b"]]) {
+        const { body } = await agent.get(url + "&status=" + status).expect(200);
+        assert.equal(body.total, total);
+        assert.equal(body.rows[0].id, "dashboard-test-" + first);
+        assert.ok(body.rows.every(r => r.status === status));
+      }
+      const sorted = await agent.get(url + "&sort=status&dir=desc&size=1").expect(200);
+      assert.equal(sorted.body.rows[0].id, "dashboard-test-b");
+      const internal = await agent.get(url + "&status=email_gagal").set("X-ROI-Mode", "internal").expect(200);
+      assert.deepEqual(internal.body.rows.map(r => r.id), ["dashboard-test-other-mode"]);
+      assert.equal((await dashboard("internal", String(year), now)).failed, 1);
+      const csv = await agent.get(`/api/admin/submissions/export/csv?year=${year}&status=email_gagal`).expect(200);
+      assert.match(csv.text, /Email gagal/);
+      assert.doesNotMatch(csv.text, /DASHBOARD-a/);
+      await agent.get(url + "&status=lain").expect(422);
     });
     await t.test("browser: carousel per halaman, keyboard, swipe, grafik, filter dan tautan", async () => {
       const admin = await db.admin.findUnique({ where: { email: process.env.ADMIN_EMAIL } });
@@ -107,6 +129,11 @@ test("Ringkasan: agregasi tahunan, tindak lanjut, carousel dan grafik responsif"
       await page.screenshot({ path: "test-results/dashboard-mobile.png", fullPage: true });
       await page.setViewportSize({ width: 1440, height: 1000 });
       await page.screenshot({ path: "test-results/dashboard-desktop.png", fullPage: true });
+      await page.locator("button.metric-failed").click();
+      await page.getByText("DASHBOARD-b", { exact: true }).waitFor();
+      assert.equal(await page.getByLabel("Status", { exact: true }).inputValue(), "email_gagal");
+      assert.equal(await page.locator("tbody .status.failed").innerText(), "Email gagal");
+      await page.goBack();
       await page.locator(".followup-group").filter({ hasText: "Legalitas belum terkirim" }).getByRole("button", { name: "Lihat semua →", exact: true }).click();
       await page.getByLabel("Filter tindak lanjut").waitFor();
       assert.equal(await page.getByLabel("Filter tindak lanjut").inputValue(), "legality");

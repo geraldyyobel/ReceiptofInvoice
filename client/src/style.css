@@ -311,6 +311,10 @@ legend {
   font-size: 11px;
   border-radius: 5px;
 }
+.status.received {
+  background: #eef2f5;
+  color: #425263;
+}
 .status.failed {
   background: #fce5df;
   color: #ae4033;

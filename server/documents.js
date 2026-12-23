@@ -105,10 +105,12 @@ export async function sendMail({ recipient, sub, req, transport }) {
       }),
       attachments,
     };
-    await mail.sendMail(message);
+    const result = await mail.sendMail(message);
+    if (result?.rejected?.length && !result.accepted?.length)
+      throw Error("Server SMTP menolak alamat tujuan.");
   } catch (e) {
     status = "gagal";
-    error = String(e.message).slice(0, 1000);
+    error = String(e?.message || "Pengiriman email gagal").slice(0, 1000);
   }
   await db.emailLog.create({
     data: {
@@ -123,10 +125,11 @@ export async function sendMail({ recipient, sub, req, transport }) {
     req,
     "email." + status,
     null,
-    { recipient, submissionId: sub?.id || null },
+    { recipient, submissionId: sub?.id || null,
+      ...(sub && { reference: sub.reference, bookYear: sub.bookYear, bookNumber: sub.bookNumber }) },
     sub?.mode || req.mode || "global",
   );
-  if (error)
+  if (status === "gagal")
     throw fail(
       "Pengiriman gagal. Periksa konfigurasi SMTP dan Email Log.",
       502,
