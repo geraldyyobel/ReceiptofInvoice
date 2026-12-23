@@ -46,11 +46,11 @@ export function NotificationSummary({ onOpen }) {
   return <section className="paper notification-summary" aria-labelledby="notification-summary-title">
     <div className="between">
       <h2 id="notification-summary-title">Notifikasi masuk</h2>
-      <button className="secondary small" onClick={onOpen}>Buka kotak masuk →</button>
+      <button className="dashboard-link" aria-label="Buka kotak masuk →" onClick={onOpen}>Lihat semua →</button>
     </div>
     <Notice type="error">{error}</Notice>
     {!data ? !error && <Busy /> : <>
-      {!n ? <p className="empty">Belum ada notifikasi masuk.</p> : <>
+      {!n ? <div className="inbox-empty"><BellIcon /><p>Belum ada notifikasi masuk.</p></div> : <>
         <div className="notification-slider" tabIndex={0} role="region" aria-label="Geser notifikasi" aria-roledescription="karusel"
           onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); move(e.key === "ArrowLeft" ? -1 : 1); } }}
           onTouchStart={(e) => { const t = e.touches[0]; touch.current = { x: t.clientX, y: t.clientY }; }}
@@ -63,7 +63,7 @@ export function NotificationSummary({ onOpen }) {
         </div>
         <div className="between notification-slider-controls">
           <button className="secondary small" aria-label="Notifikasi sebelumnya" disabled={position <= 1} onClick={() => move(-1)}>←</button>
-          <small aria-live="polite">{position} dari {data.total} · Geser atau gunakan panah</small>
+          <small aria-live="polite">{position} dari {data.total}</small>
           <button className="secondary small" aria-label="Notifikasi berikutnya" disabled={position >= data.total} onClick={() => move(1)}>→</button>
         </div>
       </>}

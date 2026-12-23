@@ -198,13 +198,13 @@ export function AdminApp({ config, refreshConfig }) {
           </div>
         </header>
         <main className="admin-content">
-          <div className="page-heading">
+          {!(active && page === "dashboard") && <div className="page-heading">
             <span className="eyebrow">
               RECEIPT OF INVOICE / {page === "settings" ? "PENGATURAN UMUM" : activeMode.toUpperCase()}
             </span>
             <h1>{active?.[2] || (page ? "Akses menu dibatasi" : "Halaman tidak ditemukan")}</h1>
             {active && readOnly && page !== "dashboard" && <small>Hanya lihat</small>}
-          </div>
+          </div>}
           <Notice type="error">{error}</Notice>
           {!page && <Notice>Alamat halaman admin tidak ditemukan. {firstPage && <a href={adminHref(firstPage[0], {}, activeMode)} onClick={followLink}>Buka {firstPage[2]}</a>}</Notice>}
           {page && !active && (

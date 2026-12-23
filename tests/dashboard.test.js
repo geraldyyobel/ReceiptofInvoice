@@ -76,7 +76,7 @@ test("Ringkasan: agregasi tahunan, tindak lanjut, carousel dan grafik responsif"
       const origin = "http://127.0.0.1:3195", csrf = (await (await context.request.get(origin + "/api/csrf")).json()).token;
       await context.request.post(origin + "/api/auth/login", { headers: { "X-CSRF-Token": csrf }, data: { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD } });
       await context.request.post(origin + "/api/admin/mode", { headers: { "X-CSRF-Token": csrf }, data: { mode } });
-      await page.goto(origin + "/admin");
+      await page.goto(origin + "/admin/" + mode + "/ringkasan");
       const summary = page.locator(".notification-summary");
       await summary.getByRole("heading", { name: "Notif 0", exact: true }).waitFor();
       assert.equal(await summary.locator("article").count(), 1);

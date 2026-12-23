@@ -15,6 +15,13 @@ function App() {
   const update = (d) => {
     setTimeZone(d.zona_waktu);
     document.title = d.nama_aplikasi;
+    let favicon = document.querySelector('link[rel="icon"]');
+    if (!favicon) {
+      favicon = document.createElement("link");
+      favicon.rel = "icon";
+      document.head.appendChild(favicon);
+    }
+    favicon.href = d.logo || "/favicon.svg";
     setConfig(d);
   };
   useEffect(() => {

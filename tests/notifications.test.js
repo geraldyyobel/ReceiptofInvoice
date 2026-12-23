@@ -77,7 +77,7 @@ test("notifikasi antaradmin, pengingat, isolasi, UI dan backup", async (t) => {
       const token = (await (await context.request.get("http://127.0.0.1:3196/api/csrf")).json()).token;
       await context.request.post("http://127.0.0.1:3196/api/auth/login", { headers: { "X-CSRF-Token": token }, data: { email: "penerima@bcupt.id", password: "TestNotif!2026" } });
       await context.request.post("http://127.0.0.1:3196/api/admin/mode", { headers: { "X-CSRF-Token": token }, data: { mode: "internal" } });
-      await page.goto("http://127.0.0.1:3196/admin");
+      await page.goto("http://127.0.0.1:3196/admin/internal/ringkasan");
       const summary = page.locator(".notification-summary");
       await summary.getByRole("heading", { name: "Notifikasi masuk", exact: true }).waitFor();
       await summary.getByRole("heading", { name: "Pengingat dokumen", exact: true }).first().waitFor();
