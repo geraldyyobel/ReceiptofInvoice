@@ -26,6 +26,8 @@ export function AdminApp({ config, refreshConfig }) {
   const page = Object.keys(adminPaths).find((key) => adminPaths[key] === relativePath)
     || (relativePath === "/admin" ? (route.searchParams.has("mail_oauth") ? "settings" : firstPage?.[0] || "dashboard") : null);
   const active = visibleMenus.find(([id]) => id === page);
+  const showWorkspacePicker = !routeMode && active && page !== "settings" &&
+    (relativePath === "/admin" || (!rememberedMode() && !me?.mode));
   const activeMode = routeMode || rememberedMode() || me?.mode || "internal";
   const requestVersion = useRef(0);
   function applySession(session) {
@@ -38,7 +40,7 @@ export function AdminApp({ config, refreshConfig }) {
     if (version === requestVersion.current) setMe(session);
   }, []);
   useEffect(() => {
-    if (window.location.href !== route.href) return;
+    if (window.location.href !== route.href || showWorkspacePicker) return;
     if (routeMode) rememberMode(routeMode);
     if (page === "settings") {
       navigateUrl(adminPaths.settings + route.search, { replace: true });
@@ -72,14 +74,15 @@ export function AdminApp({ config, refreshConfig }) {
   }
   if (loading) return <Busy />;
   if (!me?.admin) return <Login onLogin={applySession} config={config} />;
-  if (!routeMode && active && page !== "settings" && !rememberedMode() && !me.mode)
+  if (showWorkspacePicker)
     return (
-      <main className="mode-admin">
-        <div className="between">
-          <span className="brand">
+      <div className="mode-admin">
+        <header className="workspace-header">
+          <div className="workspace-brand">
             <BrandMark config={config} />
-            Ruang admin
-          </span>
+            <span>Receipt of Invoice<small>{config.nama_perusahaan}</small></span>
+          </div>
+          <span className="workspace-account">{me.admin.name}</span>
           <button
             className="secondary"
             onClick={() =>
@@ -87,15 +90,19 @@ export function AdminApp({ config, refreshConfig }) {
                 .then(() => applySession(null)).catch((e) => setError(e.message))
             }
           >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5" />
+            </svg>
             Keluar
           </button>
-        </div>
-        <span className="eyebrow">PILIH RUANG KERJA</span>
-        <h1>Kelola penyerahan invoice.</h1>
-        <p>Ketentuan, form, template, dan data terpisah untuk setiap mode.</p>
-        <ModeCards onSelect={select} />
-        <Notice type="error">{error}</Notice>
-      </main>
+        </header>
+        <main className="workspace-picker">
+          <h1>Pilih ruang kerja</h1>
+          <p>Setiap ruang kerja memiliki data dan pengaturan invoice sendiri.</p>
+          <ModeCards onSelect={select} config={config} />
+          <Notice type="error">{error}</Notice>
+        </main>
+      </div>
     );
   if (active && page !== "settings" && !routeMode) return <Busy />;
   const readOnly = !!me.admin.viewOnly?.includes(page);
@@ -116,7 +123,7 @@ export function AdminApp({ config, refreshConfig }) {
       }}
     >
       <aside className={"sidebar " + (nav ? "open" : "")}>
-        <a className="brand" href="/">
+        <a className="brand" href="/admin" onClick={followLink}>
           <BrandMark config={config} />
           <span>
             Receipt of Invoice<small>PT BUMI CAHAYA UNGGUL</small>

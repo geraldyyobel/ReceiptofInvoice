@@ -122,7 +122,7 @@ test("browser desktop/mobile: form vendor, admin, TinyMCE dan navigasi", async (
       .getByLabel("Password", { exact: true })
       .fill(process.env.ADMIN_PASSWORD);
     await page.getByRole("button", { name: "Masuk →" }).click();
-    await page.getByRole("button", { name: /VENDOR & MITRA/ }).click();
+    await page.getByRole("button", { name: /Eksternal.*vendor & mitra/i }).click();
     await page
       .getByRole("heading", { name: "Ringkasan", exact: true })
       .waitFor();

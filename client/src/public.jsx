@@ -9,33 +9,57 @@ import {
   empty,
   applyAnswer,
 } from "../../shared/engine";
-export function ModeCards({ onSelect }) {
+function WorkspaceScene({ internal }) {
+  return (
+    <svg className="workspace-scene" viewBox="0 0 400 144" fill="none" stroke="currentColor"
+      strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+      <g opacity=".32">
+        <path d="M28 120h344M51 127h54m175 0h72M73 56h46m175-10h40M51 92h30V76h28m187 12h17V70h22v50" />
+        <circle cx={internal ? 274 : 125} cy="57" r="29" fill="currentColor" fillOpacity=".28" stroke="none" />
+      </g>
+      {internal ? <>
+        <path fill="var(--paper)" d="M122 120V62l49 10V35l60-15 39 14v86Z" />
+        <path fill="currentColor" fillOpacity=".14" d="M231 20v100h39V34Z" />
+        <path d="M231 20v100m-48-46v46m-61-58 61 12" />
+        {[0,1,2,3,4].map(i => <path key={i} transform={`translate(0 ${i*12})`}
+          d="M190 42l31-7m19 1v5m10-2v5m10-2v5" />)}
+        {[0,1,2].map(i => <path key={i} transform={`translate(0 ${i*12})`} d="M131 75l43 8" />)}
+        <path fill="var(--paper)" d="M195 120V98h59v22m-51 0v-16h20v16m-10-16v16m17-16h16v10h-16Z" />
+        <path d="M96 120V99m201 21V94M88 108c-12-4 0-33 8-33s20 29 8 33Zm201-4c-12-4 0-37 8-37s20 33 8 37Z" />
+      </> : <>
+        <path fill="var(--paper)" d="M83 120V71l69-33 78 33v49Z" />
+        <path d="M74 74l78-37 85 36M94 120V78l58-27 65 28v41M110 120V85h43v35m-43-27h43m-43 8h43m-43 8h43" />
+        <path fill="currentColor" fillOpacity=".12" d="M165 85h38v35h-38Z" />
+        <path d="M140 69h26v6h-26Z" />
+        <path fill="var(--paper)" d="M176 114V68h91v46Zm91-33h28l17 20v13h-45Z" />
+        <path fill="currentColor" fillOpacity=".17" d="M274 87h18l10 13h-28Z" />
+        <path d="M185 107h74m-69-28v19m7-19v19m7-19v19m102 10h6" />
+        {[198,247,291].map(x => <g key={x}><circle cx={x} cy="112" r="8" fill="var(--paper)" /><circle cx={x} cy="112" r="3" /></g>)}
+      </>}
+      <path d="M64 120h270" />
+    </svg>
+  );
+}
+
+export function ModeCards({ onSelect, config }) {
   return (
     <div className="mode-grid">
-      <button
-        className="mode-card eksternal"
-        onClick={() => onSelect("eksternal")}
-      >
-        <span className="mode-icon">↗</span>
-        <span className="eyebrow">VENDOR & MITRA</span>
-        <h2>Eksternal</h2>
-        <p>Kelola form dan penyerahan invoice vendor eksternal.</p>
-        <span className="card-link">
-          Kelola mode <b>→</b>
-        </span>
-      </button>
-      <button
-        className="mode-card internal"
-        onClick={() => onSelect("internal")}
-      >
-        <span className="mode-icon">▦</span>
-        <span className="eyebrow">LINGKUNGAN BCU</span>
-        <h2>Internal</h2>
-        <p>Kelola form dan penyerahan invoice internal BCU.</p>
-        <span className="card-link">
-          Kelola mode <b>→</b>
-        </span>
-      </button>
+      {["eksternal", "internal"].map(mode => {
+        const internal = mode === "internal";
+        return (
+          <button key={mode} className={`mode-card ${mode}`} onClick={() => onSelect(mode)}
+            style={{ "--theme": config["tema_" + mode] || (internal ? "#245fa5" : "#18784f") }}>
+            <WorkspaceScene internal={internal} />
+            <span className="workspace-label">
+              <strong>{internal ? "Internal" : "Eksternal"}</strong>
+              <span>{internal ? "Invoice internal BCU" : "Invoice vendor & mitra"}</span>
+            </span>
+            <svg className="workspace-arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 12h16m-7-7 7 7-7 7" />
+            </svg>
+          </button>
+        );
+      })}
     </div>
   );
 }

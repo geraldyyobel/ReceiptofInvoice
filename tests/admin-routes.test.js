@@ -86,7 +86,20 @@ test("URL admin: tautan langsung, history, tab, filter dan otorisasi", async (t)
       await page.goBack(); assert.equal(tab(), "email");
     });
     await t.test("alias lama, callback OAuth dan URL tidak valid ditangani", async () => {
-      await page.goto(origin + "/admin"); await heading("Ringkasan"); assert.equal(path(), "/admin/internal/ringkasan");
+      const picker = page.getByRole("heading", { name: "Pilih ruang kerja" });
+      for (const mode of ["eksternal", "internal"]) {
+        await page.goto(origin + "/admin");
+        await picker.waitFor();
+        await page.reload();
+        await picker.waitFor();
+        assert.equal(path(), "/admin");
+        await page.locator(".mode-card." + mode).click();
+        await heading("Ringkasan");
+        assert.equal(path(), "/admin/" + mode + "/ringkasan");
+        await page.locator(".sidebar .brand").click();
+        await picker.waitFor();
+        assert.equal(path(), "/admin");
+      }
       await page.goto(origin + "/admin?mail_oauth=denied"); await heading("Settings");
       await page.getByText("Fitur login Google/Outlook telah dihapus. Gunakan konfigurasi SMTP.", { exact: true }).waitFor();
       assert.equal(path(), "/admin/settings"); assert.equal(tab(), "email");
