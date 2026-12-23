@@ -6,6 +6,7 @@ import { adminRoles } from "../../shared/admin-routing";
 import termsContentStyle from "./terms-content.css?raw";
 import { api, download, date, modeClient } from "./api";
 import { Busy, Notice, Modal, Color, Pager } from "./ui";
+import { LockIcon } from "./icons";
 export function TermsEditor({ onError, config, mode, readOnly }) {
   const { api, download } = modeClient();
   const [data, setData] = useState(null),
@@ -421,6 +422,7 @@ function EmailPlaceholders({ subject, body, onError }) {
 export function TemplateEditor({ onError, readOnly }) {
   const { api, download } = modeClient();
   const [data, setData] = useState(null),
+    [htmlUnlocked, setHtmlUnlocked] = useState(false),
     [html, setHtml] = useState(""),
     [preview, setPreview] = useState(""),
     [message, setMessage] = useState(""),
@@ -433,6 +435,7 @@ export function TemplateEditor({ onError, readOnly }) {
     return api("/admin/template").then((d) => {
       setData(d);
       setHtml(d.current.html);
+      setHtmlUnlocked(false);
     });
   }
   useEffect(() => {
@@ -471,6 +474,7 @@ export function TemplateEditor({ onError, readOnly }) {
       <div className="toolbar">
         <select
           aria-label="Riwayat template"
+          disabled={!htmlUnlocked || readOnly || busy}
           value=""
           onChange={(e) => {
             const v = data.versions.find((v) => v.id === e.target.value);
@@ -500,7 +504,7 @@ export function TemplateEditor({ onError, readOnly }) {
           </button>
         ))}
         {!readOnly && <button
-          disabled={busy}
+          disabled={busy || !htmlUnlocked}
           onClick={async () => {
             setBusy(true);
             try {
@@ -524,16 +528,36 @@ export function TemplateEditor({ onError, readOnly }) {
       </div>
       <div className="template-grid">
         <section>
-          <label>
-            Kode HTML
+          <div className="between">
+            <label htmlFor="template-html">Kode HTML</label>
+            {!readOnly && <button
+              type="button"
+              className="secondary small"
+              disabled={busy}
+              aria-controls="template-html"
+              aria-pressed={htmlUnlocked}
+              onClick={() => setHtmlUnlocked((value) => !value)}
+            >
+              {htmlUnlocked
+                ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0M12 14v3" /></svg>
+                : <LockIcon />}
+              {htmlUnlocked ? "Kunci kode HTML" : "Buka kunci kode HTML"}
+            </button>}
+          </div>
+          <small id="template-lock-help" className="muted">
+            {readOnly ? "Kode HTML hanya dapat dilihat." : htmlUnlocked
+              ? "Pengeditan aktif. Kode akan terkunci kembali setelah disimpan."
+              : "Kode terkunci. Buka kunci untuk mengedit atau memuat versi sebelumnya."}
+          </small>
             <textarea
+              id="template-html"
+              aria-describedby="template-lock-help"
               className="code-editor"
-              readOnly={readOnly}
+              readOnly={readOnly || !htmlUnlocked || busy}
               spellCheck="false"
               value={html}
               onChange={(e) => setHtml(e.target.value)}
             />
-          </label>
           <details>
             <summary>Data contoh (JSON)</summary>
             <textarea
